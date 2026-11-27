@@ -19,6 +19,9 @@ private slots:
     void engineVelocity();
     void engineTempoChangesTiming();
     void engineLoopWrap();
+    void enginePatternSwitch();
+    void engineSongModeClips();
+    void engineMixerAndPan();
 
     // Offline export
     void wavExportDeterministic();
@@ -34,4 +37,7 @@ private slots:
     void backendRecoveryCannotOverwriteProject();
     void backendSaveClearsRecovery();
     void backendRejectsMalformed();
+    void backendPianoRollAndPatterns();
+    void backendPlaylistAndSongMode();
+    void backendMixerAndChannels();
 };

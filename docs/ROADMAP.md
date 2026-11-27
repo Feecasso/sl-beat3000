@@ -1,47 +1,55 @@
 # Roadmap
 
-No dates are promised. Each phase starts only when the previous phase's acceptance criteria are met and documented.
+No dates are promised. Each phase starts only when the previous phase's acceptance criteria are met and documented. Progress is measured in tested milestones, not feature claims.
+
+## Foundation decision
+
+Keep the native C++20/Qt/PipeWire stack; see [ADR-001](ADR-001-native-stack.md). Priorities follow the public FL 12.1 workflow inventory in [FL12_PARITY.md](FL12_PARITY.md).
 
 ## M1 — Reliable beat sketch (complete)
 
 - Four-channel, sixteen-step rack with velocity, mute, solo, gain, tempo, and loop.
-- Native PipeWire playback using the shared `Engine` renderer.
-- Deterministic 16-bit WAV export with explicit overwrite confirmation.
-- Strict `.slb` v2 JSON, v1 migration, atomic saves, unknown-field preservation, recovery copy.
+- Native PipeWire playback and deterministic 16-bit WAV export.
+- Strict `.slb` v2 JSON, v1 migration, atomic saves, unknown-field preservation, manual recovery copy.
 - Undo/redo, headless GUI smoke mode, CLI playback, 24 passing tests.
-- Honest docs listing gaps and license provenance.
 
-## M2 — Usability and reliability hardening (next)
+## M2 — Native DAW core (complete)
 
-- Periodic background autosave with visible timestamp and crash-safe recovery.
-- Handle PipeWire device changes and show actionable status without dropping the UI.
-- Allow choosing export sample rate and bit depth, with deterministic tests for each supported format.
-- Add a portable desktop entry and source package; do not claim installer support until tested.
-- Improve keyboard navigation, focus indicators, and screen-reader labels.
-- Acceptance: recovery after simulated kill, device restart test, offscreen suite still green, manual GUI checklist recorded.
+- Generalized `Song`: 32 channels, 32 patterns, 4–64 steps, notes, playlist clips, master/insert mixer.
+- Four switchable workspaces: Channel Rack, Piano Roll, Playlist, Mixer; FL-era-inspired original skin.
+- Eight deterministic synth voices, per-pattern swing, pan, note velocity/probability, Song/Pattern mode, live meters.
+- `.slb` v3 with v1/v2 migration, strict validation, unknown-field preservation, recovery safety fixes.
+- 30 passing tests; real PipeWire playback and real Wayland window verified; gap matrix published.
 
-## M3 — Musical editing
+## M3 — Recording, automation, and audio material (next)
 
-- Multiple named patterns and a simple song/arrangement view.
-- Piano roll for melodic channels; time signature and swing.
-- User sample import with original or licensed samples only.
-- Mixer buses, per-channel metering, and a small set of native effects.
-- Acceptance: exported WAV matches live playback for each new feature; project format version bumped with migration tests.
+- Audio recording from a selected hardware input into playlist audio clips, with monitor and latency handling.
+- MIDI note recording into the active pattern, plus metronome and precount.
+- Automation clips linked to channel/mixer parameters with a real automation renderer and tests.
+- Sample import with original time-stretch/pitch-shift code; audio clips playable in the Playlist.
+- Acceptance: every new path is covered by tests or documented manual verification; WAV export still matches live render; project version bumps include migration fixtures; no new proprietary assets.
 
-## M4 — Extensibility
+## M4 — Effects, plugins, and ecosystem
 
-- MIDI input/output and external clock sync.
-- LV2 hosting first (clear open-source licensing), then VST3 only after exact SDK/legal review.
-- Plugin state persistence with strict unknown-state preservation.
-- Acceptance: no proprietary SDK code committed, hosts tested with licensed open plugins, real-time callback remains allocation-free.
+- Native effects: EQ, filter, delay, reverb, compressor, with PDC and deterministic offline render parity.
+- Settings dialog for audio/device/files/project options; browser improvements; plugin manager.
+- LV2 hosting first (clear open-source licensing), then VST3 only after exact SDK/legal review and owner approval.
+- Acceptance: no SDK code committed without license review; real-time callback stays allocation-free; plugins tested only with licensed open plugins.
 
-## M5 — FLP compatibility (research-gated)
+## M5 — Performance and portability
+
+- Performance mode with clip triggering, controller support, and saved per-project zones.
+- Cross-platform audio backends: ALSA/JACK/PipeWire first, then WASAPI/CoreAudio/ASIO after a tested host abstraction.
+- Detachable/dockable panel layout, zoom/snap tooling, accessibility and localization pass.
+- Acceptance: manual checks recorded per platform; no regression in the Linux test suite.
+
+## M6 — FLP compatibility (research-gated)
 
 - Read-only structural importer for explicitly supported FL versions.
 - Fixture-based tests with legally usable, user-owned projects.
 - Behavioral rendering comparison before any "compatible" wording.
-- Limited export only after round-trip acceptance criteria in [FLP_RESEARCH.md](FLP_RESEARCH.md) are met.
+- Limited export only after the round-trip acceptance criteria in [FLP_RESEARCH.md](FLP_RESEARCH.md) are met.
 
 ## Non-goals
 
-Feature parity with FL Studio, Windows binary execution, crack/license-bypass work, bundling proprietary assets, and public repo creation without user confirmation are not on the roadmap.
+Running Windows binaries, crack/license-bypass work, bundling proprietary assets, accounts/subscriptions/activation/cloud requirements, and artificial feature locks are not on the roadmap.

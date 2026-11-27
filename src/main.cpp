@@ -26,8 +26,6 @@ int main(int argc, char **argv) {
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend", &backend);
-    engine.rootContext()->setContextProperty("channelCount", kChannelCount);
-    engine.rootContext()->setContextProperty("stepsPerBar", kStepsPerBar);
 
     QQmlComponent check(&engine, QUrl("qrc:/Main.qml"));
     if (check.isError()) {

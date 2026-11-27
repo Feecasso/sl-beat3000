@@ -22,7 +22,7 @@ This project is an original implementation. Research was used to choose native L
 | VST3 SDK | Plugin format | Not used. Current SDK is MIT, but the exact SDK tag and distribution terms would need legal review before integration. |
 | Tracktion Engine / JUCE | Large DAW engine | Not used. GPLv3+/commercial and dual-licensed respectively; too broad and would not provide FL Studio compatibility. |
 
-None of the surveyed engines is a drop-in DAW. Choosing a small in-house renderer keeps the audio path auditable and makes playback/export equivalence testable.
+None of the surveyed engines is a drop-in DAW. Choosing a small in-house renderer keeps the audio path auditable and makes playback/export equivalence testable. The owner later confirmed this path after a foundation comparison; see [ADR-001](ADR-001-native-stack.md) and the public FL 12.1 workflow inventory in [FL12_PARITY.md](FL12_PARITY.md).
 
 ## FL Studio reference research
 

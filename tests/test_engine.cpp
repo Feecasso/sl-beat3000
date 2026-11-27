@@ -8,9 +8,21 @@
 #include <vector>
 
 namespace {
-std::vector<float> renderPattern(const Pattern &pattern, int frames, int rate = 48000) {
+void addNote(Song &song, int pattern, int channel, int start, int pitch,
+             quint8 velocity = 96, int length = 1) {
+    auto &notes = song.patterns[pattern];
+    auto &note = notes.notes[notes.noteCount++];
+    note.channel = channel;
+    note.start = start;
+    note.length = length;
+    note.pitch = pitch;
+    note.velocity = velocity;
+    note.probability = 100;
+}
+
+std::vector<float> renderPattern(const Song &song, int frames, int rate = 48000) {
     Engine engine(rate);
-    engine.applyPattern(pattern);
+    engine.applySong(song);
     engine.setPlaying(true);
     std::vector<float> out(size_t(frames) * Engine::kOutputChannels, 0.0f);
     engine.render(out.data(), frames);
@@ -36,44 +48,43 @@ int firstAttack(const std::vector<float> &samples, int from, float threshold = 0
 } // namespace
 
 void Tests::engineDeterministicAndAudible() {
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
-    pattern.channels[1].on[4] = true;
-    const auto a = renderPattern(pattern, 20000);
-    const auto b = renderPattern(pattern, 20000);
+    Song song;
+    addNote(song, 0, 0, 0, 36);
+    addNote(song, 0, 1, 4, 38);
+    const auto a = renderPattern(song, 20000);
+    const auto b = renderPattern(song, 20000);
     QVERIFY(a == b);
     QVERIFY(peak(a) > 0.1f);
 }
 
 void Tests::engineSilenceWhenStopped() {
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
+    Song song;
+    addNote(song, 0, 0, 0, 36);
     Engine engine;
-    engine.applyPattern(pattern);
+    engine.applySong(song);
     std::vector<float> samples(8192, 1.0f);
     engine.render(samples.data(), int(samples.size() / Engine::kOutputChannels));
     for (float value : samples) QCOMPARE(value, 0.0f);
 }
 
 void Tests::engineMuteSolo() {
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
-    QVERIFY(peak(renderPattern(pattern, 4000)) > 0.1f);
+    Song song;
+    addNote(song, 0, 0, 0, 36);
+    QVERIFY(peak(renderPattern(song, 4000)) > 0.1f);
 
-    pattern.channels[0].mute = true;
-    QVERIFY(peak(renderPattern(pattern, 4000)) < 0.000001f);
+    song.channels[0].mute = true;
+    QVERIFY(peak(renderPattern(song, 4000)) < 0.000001f);
 
-    pattern.channels[0].mute = false;
-    pattern.channels[1].solo = true;
-    QVERIFY(peak(renderPattern(pattern, 4000)) < 0.000001f);
+    song.channels[0].mute = false;
+    song.channels[1].solo = true;
+    QVERIFY(peak(renderPattern(song, 4000)) < 0.000001f);
 }
 
 void Tests::engineVelocity() {
-    Pattern quiet;
-    quiet.channels[0].on[0] = true;
-    quiet.channels[0].velocity[0] = 24;
-    Pattern loud = quiet;
-    loud.channels[0].velocity[0] = 120;
+    Song quiet;
+    addNote(quiet, 0, 0, 0, 36, 24);
+    Song loud = quiet;
+    loud.patterns[0].notes[0].velocity = 120;
     const float quietPeak = peak(renderPattern(quiet, 4000));
     const float loudPeak = peak(renderPattern(loud, 4000));
     QVERIFY(quietPeak > 0.0f);
@@ -81,21 +92,78 @@ void Tests::engineVelocity() {
 }
 
 void Tests::engineTempoChangesTiming() {
-    Pattern pattern;
-    pattern.channels[1].on[1] = true; // A snare hit one 16th note in.
-    pattern.tempo = 120;
-    const int slow = firstAttack(renderPattern(pattern, 12000), 1);
-    pattern.tempo = 240;
-    const int fast = firstAttack(renderPattern(pattern, 12000), 1);
+    Song song;
+    addNote(song, 0, 1, 1, 38); // Snare one 16th note in.
+    song.tempo = 120;
+    const int slow = firstAttack(renderPattern(song, 12000), 1);
+    song.tempo = 240;
+    const int fast = firstAttack(renderPattern(song, 12000), 1);
     QVERIFY(slow > 5000 && slow < 7000);
     QVERIFY(fast > 2500 && fast < 3500);
     QVERIFY(fast < slow);
 }
 
 void Tests::engineLoopWrap() {
-    Pattern pattern;
-    pattern.channels[0].on[0] = true; // Kick on the downbeat of every bar.
-    const auto samples = renderPattern(pattern, 150000);
+    Song song;
+    addNote(song, 0, 0, 0, 36); // Kick on every downbeat.
+    const auto samples = renderPattern(song, 150000);
     const int secondHit = firstAttack(samples, 80000, 0.05f);
     QVERIFY(secondHit > 94000 && secondHit < 98000);
+}
+
+void Tests::enginePatternSwitch() {
+    Song song;
+    addNote(song, 0, 0, 0, 36);
+    song.patternCount = 2;
+    song.patterns[1].name = QStringLiteral("Other");
+    addNote(song, 1, 3, 0, 64, 110, 8);
+    song.activePattern = 0;
+    const auto first = renderPattern(song, 12000);
+    song.activePattern = 1;
+    const auto second = renderPattern(song, 12000);
+    QVERIFY(first != second);
+    QVERIFY(peak(first) > 0.1f);
+    QVERIFY(peak(second) > 0.05f);
+}
+
+void Tests::engineSongModeClips() {
+    Song song;
+    song.songMode = true;
+    song.loopBars = 2;
+    addNote(song, 0, 0, 0, 36);
+    song.patternCount = 2;
+    song.patterns[1].name = QStringLiteral("Bar 2");
+    addNote(song, 1, 1, 0, 38);
+    auto &firstClip = song.clips[song.clipCount++];
+    firstClip.track = 1;
+    firstClip.pattern = 0;
+    firstClip.startBar = 0;
+    firstClip.lengthBars = 1;
+    auto &secondClip = song.clips[song.clipCount++];
+    secondClip.track = 1;
+    secondClip.pattern = 1;
+    secondClip.startBar = 1;
+    secondClip.lengthBars = 1;
+
+    const auto samples = renderPattern(song, 200000);
+    QVERIFY(firstAttack(samples, 0, 0.05f) >= 0);
+    const int secondBar = firstAttack(samples, 80000, 0.05f);
+    QVERIFY(secondBar > 94000 && secondBar < 98000);
+}
+
+void Tests::engineMixerAndPan() {
+    Song song;
+    addNote(song, 0, 0, 0, 36);
+    song.channels[0].pan = -0.9f;
+    const auto panned = renderPattern(song, 4000);
+    float left = 0.0f;
+    float right = 0.0f;
+    for (int i = 0; i < 4000; ++i) {
+        left = std::max(left, std::fabs(panned[size_t(i) * 2]));
+        right = std::max(right, std::fabs(panned[size_t(i) * 2 + 1]));
+    }
+    QVERIFY(left > right * 1.5f);
+
+    song.mixer[1].mute = true;
+    QVERIFY(peak(renderPattern(song, 4000)) < 0.000001f);
 }

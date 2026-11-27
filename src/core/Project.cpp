@@ -19,6 +19,10 @@ bool isInteger(const QJsonValue &value) {
            value.toDouble() == std::floor(value.toDouble());
 }
 
+bool isReal(const QJsonValue &value) {
+    return value.isDouble() && std::isfinite(value.toDouble());
+}
+
 QJsonObject reservedObject(const QByteArray &bytes) {
     if (bytes.isEmpty()) return {};
     QJsonParseError error{};
@@ -26,36 +30,119 @@ QJsonObject reservedObject(const QByteArray &bytes) {
     if (error.error != QJsonParseError::NoError || !doc.isObject()) return {};
     return doc.object();
 }
+
+QString clipTypeName(int type) {
+    switch (ClipType(type)) {
+    case ClipType::Pattern: return QStringLiteral("pattern");
+    case ClipType::Audio: return QStringLiteral("audio");
+    case ClipType::Automation: return QStringLiteral("automation");
+    }
+    return QStringLiteral("pattern");
+}
+
+int clipTypeFromName(const QString &name) {
+    if (name == QStringLiteral("audio")) return int(ClipType::Audio);
+    if (name == QStringLiteral("automation")) return int(ClipType::Automation);
+    return int(ClipType::Pattern);
+}
+
+QJsonObject mergePatternReserved(const PatternState &pattern, QJsonObject object) {
+    if (pattern.reserved.isEmpty()) return object;
+    QJsonParseError error{};
+    const auto doc = QJsonDocument::fromJson(pattern.reserved, &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) return object;
+    const auto known = doc.object();
+    for (auto it = known.constBegin(); it != known.constEnd(); ++it)
+        object.insert(it.key(), it.value());
+    return object;
+}
 } // namespace
 
 namespace Project {
 
-QByteArray serialize(const Pattern &pattern) {
+QByteArray serialize(const Song &song) {
     QJsonArray channels;
-    for (int c = 0; c < kChannelCount; ++c) {
-        const auto &channel = pattern.channels[c];
-        QJsonArray steps;
-        for (int i = 0; i < kStepsPerBar; ++i) {
-            steps.append(QJsonObject{{"on", channel.on[i]},
-                                      {"velocity", int(channel.velocity[i])}});
-        }
+    for (int c = 0; c < song.channelCount; ++c) {
+        const auto &channel = song.channels[c];
         channels.append(QJsonObject{{"name", channel.name},
+                                     {"instrument", channel.instrument},
+                                     {"baseNote", channel.baseNote},
                                      {"gain", double(channel.gain)},
+                                     {"pan", double(channel.pan)},
                                      {"mute", channel.mute},
                                      {"solo", channel.solo},
-                                     {"steps", steps}});
+                                     {"mixerTrack", channel.mixerTrack},
+                                     {"color", channel.color}});
     }
 
-    QJsonObject root = reservedObject(pattern.reserved);
-    root.insert("format", "sl-beat3000");
+    QJsonArray patterns;
+    for (int p = 0; p < song.patternCount; ++p) {
+        const auto &pattern = song.patterns[p];
+        QJsonArray notes;
+        for (int i = 0; i < pattern.noteCount; ++i) {
+            const auto &note = pattern.notes[i];
+            notes.append(QJsonObject{{"channel", note.channel},
+                                      {"start", note.start},
+                                      {"length", note.length},
+                                      {"pitch", note.pitch},
+                                      {"velocity", int(note.velocity)},
+                                      {"probability", int(note.probability)}});
+        }
+        patterns.append(mergePatternReserved(
+            pattern, QJsonObject{{"name", pattern.name},
+                                  {"stepsPerBar", pattern.stepsPerBar},
+                                  {"swing", pattern.swing},
+                                  {"notes", notes}}));
+    }
+
+    QJsonArray clips;
+    for (int i = 0; i < song.clipCount; ++i) {
+        const auto &clip = song.clips[i];
+        QJsonObject object{{"track", clip.track},
+                           {"type", clipTypeName(clip.type)},
+                           {"pattern", clip.pattern},
+                           {"startBar", clip.startBar},
+                           {"lengthBars", clip.lengthBars},
+                           {"color", clip.color},
+                           {"mute", clip.mute},
+                           {"audioPath", clip.audioPath},
+                           {"automationTarget", clip.automationTarget}};
+        clips.append(object);
+    }
+
+    QJsonArray mixer;
+    for (int t = 0; t < song.mixerTrackCount; ++t) {
+        const auto &track = song.mixer[t];
+        QJsonArray fx;
+        for (int slot : track.fx) fx.append(slot);
+        mixer.append(QJsonObject{{"name", track.name},
+                                  {"volume", double(track.volume)},
+                                  {"pan", double(track.pan)},
+                                  {"mute", track.mute},
+                                  {"solo", track.solo},
+                                  {"color", track.color},
+                                  {"fx", fx}});
+    }
+
+    QJsonObject root = reservedObject(song.reserved);
+    root.insert("format", QStringLiteral("sl-beat3000"));
     root.insert("version", kCurrentVersion);
-    root.insert("tempo", pattern.tempo);
-    root.insert("loopBars", pattern.loopBars);
+    root.insert("tempo", song.tempo);
+    root.insert("loopBars", song.loopBars);
+    root.insert("songMode", song.songMode);
+    root.insert("channelCount", song.channelCount);
+    root.insert("patternCount", song.patternCount);
+    root.insert("activePattern", song.activePattern);
+    root.insert("clipCount", song.clipCount);
+    root.insert("mixerTrackCount", song.mixerTrackCount);
     root.insert("channels", channels);
+    root.insert("patterns", patterns);
+    root.insert("playlist", clips);
+    root.insert("mixer", mixer);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
-std::optional<Pattern> parse(const QByteArray &bytes, QString *error, int *version) {
+std::optional<Song> parse(const QByteArray &bytes, QString *error, int *version) {
     if (version) *version = 0;
     if (bytes.isEmpty() || bytes.size() > kMaxFileBytes) {
         fail(error, QObject::tr("Project is empty or too large."));
@@ -68,119 +155,323 @@ std::optional<Pattern> parse(const QByteArray &bytes, QString *error, int *versi
         return std::nullopt;
     }
     const auto root = doc.object();
-    if (root.value("format").toString() != "sl-beat3000") {
+    if (root.value("format").toString() != QStringLiteral("sl-beat3000")) {
         fail(error, QObject::tr("Unrecognized project format."));
         return std::nullopt;
     }
     const auto versionValue = root.value("version");
-    if (!isInteger(versionValue) || (versionValue.toInt() != 1 && versionValue.toInt() != 2)) {
+    if (!isInteger(versionValue) || versionValue.toInt() < 1 ||
+        versionValue.toInt() > kCurrentVersion) {
         fail(error, QObject::tr("Unsupported project version."));
         return std::nullopt;
     }
     const int fileVersion = versionValue.toInt();
+    if (version) *version = fileVersion;
 
-    Pattern result;
     const auto tempoValue = root.value("tempo");
     if (!isInteger(tempoValue) || tempoValue.toInt() < 40 || tempoValue.toInt() > 240) {
         fail(error, QObject::tr("Tempo must be an integer from 40 to 240 BPM."));
         return std::nullopt;
     }
+
+    Song result;
     result.tempo = tempoValue.toInt();
 
-    if (fileVersion == 1) {
-        const auto rows = root.value("steps").toArray();
-        if (rows.size() != kChannelCount) {
-            fail(error, QObject::tr("Expected four step rows."));
+    if (fileVersion == 1 || fileVersion == 2) {
+        const auto legacyChannels = root.value(fileVersion == 1 ? "steps" : "channels");
+        const auto legacyArray = legacyChannels.toArray();
+        if (!legacyChannels.isArray() || legacyArray.size() != 4) {
+            fail(error, QObject::tr("Legacy project must contain four channels."));
             return std::nullopt;
         }
-        for (int c = 0; c < kChannelCount; ++c) {
-            const auto row = rows[c].toArray();
-            if (!rows[c].isArray() || row.size() != kStepsPerBar) {
-                fail(error, QObject::tr("Each row must contain 16 steps."));
+        if (fileVersion == 2) {
+            const auto loopValue = root.value("loopBars");
+            if (!isInteger(loopValue) || loopValue.toInt() < 1 || loopValue.toInt() > 4) {
+                fail(error, QObject::tr("Legacy loop length must be 1 to 4 bars."));
                 return std::nullopt;
             }
-            for (int i = 0; i < kStepsPerBar; ++i) {
-                if (!row[i].isBool()) {
-                    fail(error, QObject::tr("Step values must be true or false."));
+            result.loopBars = loopValue.toInt();
+        }
+        for (int c = 0; c < 4; ++c) {
+            const auto value = legacyArray[c];
+            QJsonArray stepArray;
+            if (fileVersion == 1) {
+                stepArray = value.toArray();
+                if (!value.isArray() || stepArray.size() != 16) {
+                    fail(error, QObject::tr("Each legacy row must contain 16 steps."));
                     return std::nullopt;
                 }
-                result.channels[c].on[i] = row[i].toBool();
+            } else {
+                if (!value.isObject()) {
+                    fail(error, QObject::tr("Legacy channel %1 is invalid.").arg(c + 1));
+                    return std::nullopt;
+                }
+                const auto object = value.toObject();
+                const auto name = object.value("name");
+                const auto gain = object.value("gain");
+                const auto mute = object.value("mute");
+                const auto solo = object.value("solo");
+                stepArray = object.value("steps").toArray();
+                if (!name.isString() || name.toString().size() > 64 || !isReal(gain) ||
+                    gain.toDouble() < 0.0 || gain.toDouble() > 1.0 ||
+                    !mute.isBool() || !solo.isBool() || !object.value("steps").isArray() ||
+                    stepArray.size() != 16) {
+                    fail(error, QObject::tr("Legacy channel %1 has invalid fields.").arg(c + 1));
+                    return std::nullopt;
+                }
+                result.channels[c].name = name.toString();
+                result.channels[c].gain = float(gain.toDouble());
+                result.channels[c].mute = mute.toBool();
+                result.channels[c].solo = solo.toBool();
+            }
+            for (int i = 0; i < 16; ++i) {
+                quint8 velocity = 96;
+                bool on = false;
+                if (fileVersion == 1) {
+                    if (!stepArray[i].isBool()) {
+                        fail(error, QObject::tr("Legacy steps must be booleans."));
+                        return std::nullopt;
+                    }
+                    on = stepArray[i].toBool();
+                } else {
+                    if (!stepArray[i].isObject()) {
+                        fail(error, QObject::tr("Legacy step %1 is invalid.").arg(i + 1));
+                        return std::nullopt;
+                    }
+                    const auto step = stepArray[i].toObject();
+                    if (!step.value("on").isBool() || !isInteger(step.value("velocity")) ||
+                        step.value("velocity").toInt() < 1 ||
+                        step.value("velocity").toInt() > 127) {
+                        fail(error, QObject::tr("Legacy step %1 has an invalid velocity.").arg(i + 1));
+                        return std::nullopt;
+                    }
+                    on = step.value("on").toBool();
+                    velocity = quint8(step.value("velocity").toInt());
+                }
+                if (!on) continue;
+                auto &pattern = result.patterns[0];
+                if (pattern.noteCount >= kMaxNotesPerPattern) {
+                    fail(error, QObject::tr("Too many notes in legacy project."));
+                    return std::nullopt;
+                }
+                auto &note = pattern.notes[pattern.noteCount++];
+                note.channel = c;
+                note.start = i;
+                note.length = 1;
+                note.pitch = result.channels[c].baseNote;
+                note.velocity = velocity;
+                note.probability = 100;
             }
         }
     } else {
+        const auto readInt = [&](const char *key, int low, int high, int &out) {
+            const auto value = root.value(QString::fromLatin1(key));
+            if (!isInteger(value) || value.toInt() < low || value.toInt() > high) {
+                fail(error, QObject::tr("Project field %1 is out of range.").arg(key));
+                return false;
+            }
+            out = value.toInt();
+            return true;
+        };
         const auto loopValue = root.value("loopBars");
-        if (!isInteger(loopValue) || loopValue.toInt() < 1 || loopValue.toInt() > 4) {
-            fail(error, QObject::tr("Loop length must be an integer from 1 to 4 bars."));
+        if (!isInteger(loopValue) || loopValue.toInt() < 1 || loopValue.toInt() > 16) {
+            fail(error, QObject::tr("Loop length must be 1 to 16 bars."));
             return std::nullopt;
         }
         result.loopBars = loopValue.toInt();
-
-        const auto channels = root.value("channels");
-        const QJsonArray channelArray = channels.toArray();
-        if (!channels.isArray() || channelArray.size() != kChannelCount) {
-            fail(error, QObject::tr("Project must contain four channels."));
+        if (!root.value("songMode").isBool()) {
+            fail(error, QObject::tr("songMode must be true or false."));
             return std::nullopt;
         }
-        for (int c = 0; c < kChannelCount; ++c) {
+        result.songMode = root.value("songMode").toBool();
+        if (!readInt("channelCount", 1, kMaxChannels, result.channelCount) ||
+            !readInt("patternCount", 1, kMaxPatterns, result.patternCount) ||
+            !readInt("activePattern", 0, kMaxPatterns - 1, result.activePattern) ||
+            !readInt("mixerTrackCount", 2, kMaxMixerTracks, result.mixerTrackCount) ||
+            !readInt("clipCount", 0, kMaxPlaylistClips, result.clipCount))
+            return std::nullopt;
+
+        const auto channelArray = root.value("channels").toArray();
+        const auto patternArray = root.value("patterns").toArray();
+        const auto clipArray = root.value("playlist").toArray();
+        const auto mixerArray = root.value("mixer").toArray();
+        if (!root.value("channels").isArray() || channelArray.size() != result.channelCount ||
+            !root.value("patterns").isArray() || patternArray.size() != result.patternCount ||
+            !root.value("playlist").isArray() || clipArray.size() != result.clipCount ||
+            !root.value("mixer").isArray() || mixerArray.size() != result.mixerTrackCount) {
+            fail(error, QObject::tr("Project collections have inconsistent sizes."));
+            return std::nullopt;
+        }
+
+        for (int c = 0; c < result.channelCount; ++c) {
             if (!channelArray[c].isObject()) {
                 fail(error, QObject::tr("Channel %1 is not an object.").arg(c + 1));
                 return std::nullopt;
             }
-            const QJsonObject object = channelArray[c].toObject();
+            const auto object = channelArray[c].toObject();
             const auto name = object.value("name");
             const auto gain = object.value("gain");
-            const auto mute = object.value("mute");
-            const auto solo = object.value("solo");
-            const auto steps = object.value("steps");
-            const QJsonArray stepArray = steps.toArray();
-            if (!name.isString() || name.toString().size() > 64 ||
-                !gain.isDouble() || !std::isfinite(gain.toDouble()) ||
-                gain.toDouble() < 0.0 || gain.toDouble() > 1.0 ||
-                !mute.isBool() || !solo.isBool() ||
-                !steps.isArray() || stepArray.size() != kStepsPerBar) {
+            const auto pan = object.value("pan");
+            if (!name.isString() || name.toString().size() > 64 || !isReal(gain) ||
+                !isReal(pan) || !object.value("instrument").isDouble() ||
+                !object.value("baseNote").isDouble() ||
+                !object.value("mixerTrack").isDouble() ||
+                !object.value("color").isDouble() ||
+                !object.value("mute").isBool() || !object.value("solo").isBool()) {
                 fail(error, QObject::tr("Channel %1 has invalid fields.").arg(c + 1));
                 return std::nullopt;
             }
             auto &channel = result.channels[c];
             channel.name = name.toString();
+            channel.instrument = int(object.value("instrument").toDouble());
+            channel.baseNote = int(object.value("baseNote").toDouble());
             channel.gain = float(gain.toDouble());
-            channel.mute = mute.toBool();
-            channel.solo = solo.toBool();
-            for (int i = 0; i < kStepsPerBar; ++i) {
-                if (!stepArray[i].isObject()) {
-                    fail(error, QObject::tr("Step %1 of channel %2 is invalid.").arg(i + 1).arg(c + 1));
+            channel.pan = float(pan.toDouble());
+            channel.mute = object.value("mute").toBool();
+            channel.solo = object.value("solo").toBool();
+            channel.mixerTrack = int(object.value("mixerTrack").toDouble());
+            channel.color = int(object.value("color").toDouble());
+        }
+
+        for (int p = 0; p < result.patternCount; ++p) {
+            if (!patternArray[p].isObject()) {
+                fail(error, QObject::tr("Pattern %1 is not an object.").arg(p + 1));
+                return std::nullopt;
+            }
+            const auto object = patternArray[p].toObject();
+            const auto name = object.value("name");
+            const auto steps = object.value("stepsPerBar");
+            const auto swing = object.value("swing");
+            const auto notesValue = object.value("notes");
+            const auto notes = notesValue.toArray();
+            if (!name.isString() || name.toString().size() > 64 || !isInteger(steps) ||
+                steps.toInt() < 4 || steps.toInt() > kMaxSteps || steps.toInt() % 4 != 0 ||
+                !isInteger(swing) || swing.toInt() < 0 || swing.toInt() > 60 ||
+                !notesValue.isArray() || notes.size() > kMaxNotesPerPattern) {
+                fail(error, QObject::tr("Pattern %1 has invalid fields.").arg(p + 1));
+                return std::nullopt;
+            }
+            auto &pattern = result.patterns[p];
+            pattern.name = name.toString();
+            pattern.stepsPerBar = steps.toInt();
+            pattern.swing = swing.toInt();
+            for (int i = 0; i < notes.size(); ++i) {
+                if (!notes[i].isObject()) {
+                    fail(error, QObject::tr("Note %1 of pattern %2 is invalid.").arg(i + 1).arg(p + 1));
                     return std::nullopt;
                 }
-                const QJsonObject step = stepArray[i].toObject();
-                const auto on = step.value("on");
-                const auto velocity = step.value("velocity");
-                if (!on.isBool() || !isInteger(velocity) ||
-                    velocity.toInt() < 1 || velocity.toInt() > 127) {
-                    fail(error, QObject::tr("Step %1 of channel %2 has an invalid on/velocity value.").arg(i + 1).arg(c + 1));
+                const auto n = notes[i].toObject();
+                const auto velocity = n.value("velocity");
+                const auto probability = n.value("probability");
+                if (!isInteger(n.value("channel")) || !isInteger(n.value("start")) ||
+                    !isInteger(n.value("length")) || !isInteger(n.value("pitch")) ||
+                    !isInteger(velocity) || !isInteger(probability)) {
+                    fail(error, QObject::tr("Note %1 has invalid numbers.").arg(i + 1));
                     return std::nullopt;
                 }
-                channel.on[i] = on.toBool();
-                channel.velocity[i] = quint8(velocity.toInt());
+                auto &note = pattern.notes[pattern.noteCount++];
+                note.channel = int(n.value("channel").toDouble());
+                note.start = int(n.value("start").toDouble());
+                note.length = int(n.value("length").toDouble());
+                note.pitch = int(n.value("pitch").toDouble());
+                note.velocity = quint8(velocity.toInt());
+                note.probability = quint8(probability.toInt());
+            }
+            static const std::set<QString> known{"name", "stepsPerBar", "swing", "notes"};
+            QJsonObject unknown;
+            for (auto it = object.constBegin(); it != object.constEnd(); ++it)
+                if (!known.contains(it.key())) unknown.insert(it.key(), it.value());
+            if (!unknown.isEmpty())
+                pattern.reserved = QJsonDocument(unknown).toJson(QJsonDocument::Compact);
+        }
+
+        for (int i = 0; i < result.clipCount; ++i) {
+            if (!clipArray[i].isObject()) {
+                fail(error, QObject::tr("Playlist clip %1 is invalid.").arg(i + 1));
+                return std::nullopt;
+            }
+            const auto object = clipArray[i].toObject();
+            const auto type = object.value("type").toString();
+            if (type != QStringLiteral("pattern") && type != QStringLiteral("audio") &&
+                type != QStringLiteral("automation")) {
+                fail(error, QObject::tr("Playlist clip has an unknown type."));
+                return std::nullopt;
+            }
+            if (!object.value("track").isDouble() || !object.value("pattern").isDouble() ||
+                !object.value("startBar").isDouble() || !object.value("lengthBars").isDouble() ||
+                !object.value("color").isDouble() || !object.value("mute").isBool() ||
+                !object.value("audioPath").isString() ||
+                !object.value("automationTarget").isDouble()) {
+                fail(error, QObject::tr("Playlist clip %1 has invalid fields.").arg(i + 1));
+                return std::nullopt;
+            }
+            auto &clip = result.clips[i];
+            clip.type = clipTypeFromName(type);
+            clip.track = int(object.value("track").toDouble());
+            clip.pattern = int(object.value("pattern").toDouble());
+            clip.startBar = int(object.value("startBar").toDouble());
+            clip.lengthBars = int(object.value("lengthBars").toDouble());
+            clip.color = int(object.value("color").toDouble());
+            clip.mute = object.value("mute").toBool();
+            clip.audioPath = object.value("audioPath").toString();
+            clip.automationTarget = int(object.value("automationTarget").toDouble());
+        }
+
+        for (int t = 0; t < result.mixerTrackCount; ++t) {
+            if (!mixerArray[t].isObject()) {
+                fail(error, QObject::tr("Mixer track %1 is invalid.").arg(t + 1));
+                return std::nullopt;
+            }
+            const auto object = mixerArray[t].toObject();
+            const auto name = object.value("name");
+            const auto volume = object.value("volume");
+            const auto pan = object.value("pan");
+            if (!name.isString() || name.toString().size() > 64 || !isReal(volume) ||
+                !isReal(pan) || !object.value("mute").isBool() ||
+                !object.value("solo").isBool() || !object.value("color").isDouble() ||
+                !object.value("fx").isArray()) {
+                fail(error, QObject::tr("Mixer track %1 has invalid fields.").arg(t + 1));
+                return std::nullopt;
+            }
+            auto &track = result.mixer[t];
+            track.name = name.toString();
+            track.volume = float(volume.toDouble());
+            track.pan = float(pan.toDouble());
+            track.mute = object.value("mute").toBool();
+            track.solo = object.value("solo").toBool();
+            track.color = int(object.value("color").toDouble());
+            const auto fx = object.value("fx").toArray();
+            if (fx.size() > kMaxFxSlots) {
+                fail(error, QObject::tr("Mixer track has too many FX slots."));
+                return std::nullopt;
+            }
+            for (int s = 0; s < fx.size(); ++s) {
+                if (!isInteger(fx[s])) {
+                    fail(error, QObject::tr("FX slot must be an integer."));
+                    return std::nullopt;
+                }
+                track.fx[s] = fx[s].toInt();
             }
         }
     }
 
-    // Keep fields this version does not understand so a later save does not
-    // silently discard them. Known keys are overwritten during serialization.
-    static const std::set<QString> known{"format", "version", "tempo",
-                                          "loopBars", "channels", "steps"};
+    if (!validSong(result, error)) return std::nullopt;
+
+    static const std::set<QString> known{"format", "version", "tempo", "loopBars",
+                                          "channels", "steps", "patterns", "playlist",
+                                          "mixer", "songMode", "channelCount",
+                                          "patternCount", "activePattern", "clipCount",
+                                          "mixerTrackCount"};
     QJsonObject unknown;
-    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it)
         if (!known.contains(it.key())) unknown.insert(it.key(), it.value());
-    }
     if (!unknown.isEmpty())
         result.reserved = QJsonDocument(unknown).toJson(QJsonDocument::Compact);
 
-    if (version) *version = fileVersion;
     return result;
 }
 
-bool writeAtomic(const QString &path, const Pattern &pattern, bool allowOverwrite,
+bool writeAtomic(const QString &path, const Song &song, bool allowOverwrite,
                  QString *error) {
     if (path.isEmpty()) {
         fail(error, QObject::tr("Choose a local project filename."));
@@ -195,7 +486,7 @@ bool writeAtomic(const QString &path, const Pattern &pattern, bool allowOverwrit
         fail(error, file.errorString());
         return false;
     }
-    const auto bytes = serialize(pattern);
+    const auto bytes = serialize(song);
     if (file.write(bytes) != bytes.size()) {
         fail(error, file.errorString());
         return false;

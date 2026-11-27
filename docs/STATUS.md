@@ -1,47 +1,46 @@
 # Current status and verification
 
-Updated 2026-11-27. This is the first usable beat-production milestone, not a finished DAW.
+Updated 2026-11-27. This is a working native DAW core, **not** a finished professional DAW. The honest gap list is in [FEATURES.md](FEATURES.md) and [FL12_PARITY.md](FL12_PARITY.md).
 
 ## Environment
 
 - Linux / Omarchy 4.5.0
 - Qt 6.12.0 (Core, Gui, QML, Quick, Quick Controls 2, Test)
 - GCC 16.2.1 with C++20
-- PipeWire 1.6.9
-- libsndfile 1.2.2
-- Default sink used during playback check: `alsa_output.pci-0000_00_1b.0.analog-stereo`
+- PipeWire 1.6.9, libsndfile 1.2.2
+- Default sink: `alsa_output.pci-0000_00_1b.0.analog-stereo`
 
 ## Verified
 
 | Check | Command | Result |
 |---|---|---|
 | Application build | `bin/build` | Succeeded; no compiler warnings. |
-| Automated tests | `bin/test` | **24 passed, 0 failed**. Covers persistence, migration, atomic save, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend operations. |
-| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors. This checks startup, not visual layout. |
-| Real PipeWire playback | Launch app with a synthetic project, record sink monitor with `parec`, inspect with `ffmpeg`/`volumedetect` | Stream reached `streaming`. Recorded monitor contained non-silence: mean volume −20.0 dB, max volume 0.0 dB, 16 of 54 loud 100 ms windows. |
+| Automated tests | `bin/test` | **30 passed, 0 failed** (28 test slots plus init/cleanup). Covers v1/v2/v3 persistence, strict validation, atomic save, note/pattern/song audio, mute/solo/velocity/tempo/loop/pan/mixer, WAV validity and engine equivalence, and all backend edit/save/load/export/recovery operations. |
+| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors after the four-workspace rewrite. |
+| Real GUI window | Launch on Wayland with a v3 project, inspect `hyprctl clients` | `SL Beat3000 — music workstation` mapped and visible. A `grim` screenshot was captured, but this agent cannot visually inspect images, so pixel layout is **not** verified by me. |
+| Real PipeWire playback after model rewrite | Load a synthetic 120 BPM v3 project with `--play`, record sink monitor with `parec`, analyze with `ffmpeg volumedetect` | Stream produced non-silence: mean volume −29.3 dB, max volume −4.0 dB over ~3 s. |
 | WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. |
-| User install / launcher | `bin/install-user` | Binary installed to `~/.local/bin`, validated desktop entry installed to `~/.local/share/applications`, original SVG/PNG icon installed under `~/.local/share/icons/hicolor`. Installed binary passed the same offscreen smoke check. |
-| Classic FL-era UI skin | Headless QML component load | Grey beveled channel rack, gain knobs, transport buttons, LCD-style readouts, and step pads load without QML errors in the offscreen smoke test. Visual appearance was not pixel-compared to FL Studio. |
+| User install / launcher | `bin/install-user` | Binary, desktop entry, and original icon installed under `~/.local`; the installed binary passed the same offscreen smoke check (exit 124 from `timeout`, no QML errors). |
 
 The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a configuration value, **not** a measured end-to-end round-trip latency.
 
 ## Known limitations
 
-- Recovery is a manual **Autosave** button; there is no periodic background autosave yet.
+- Recovery is a manual **Autosave** button; there is no periodic background autosave.
 - Playback was verified with one PipeWire sink; device hot-swap and other audio servers were not tested.
-- No long-duration stress, glitch, or CPU-load benchmark was run.
-- Tempo changes apply from the next render block and do not preserve musical phase.
-- No FLP import/export, playlist, piano roll, sampler, effects, MIDI, plugin hosting, or recording.
-- No project templates, localization, advanced accessibility, crash reporter, or installer package.
-- Offscreen GUI smoke test proves lifecycle only; it does not verify pixel-level layout.
+- No long-duration stress, glitch, CPU-load, or measured round-trip latency benchmark was run.
+- No recording, automation editor, audio clips/samples, effects DSP, plugin hosting, MIDI, FLP support, or performance mode.
+- Piano roll has a fixed grid and lacks zoom, snap, selection, and note-resize UI; playlist lacks drag/drop and copy/paste.
+- FX slots are reserved IDs in the project format only; they do not process audio.
+- Offscreen and window-mapping checks prove lifecycle and presence, not visual quality.
 
 ## Source provenance
 
 - All sounds are generated by original code; no samples or proprietary assets are bundled.
-- The FL Studio installer found on local media was only statically identified and hashed; it was not executed, unpacked, or copied.
+- The FL Studio installer found on local media was statically identified and hashed only; it was not executed, unpacked, or copied.
 - The accompanying crack file was never opened, executed, or published.
-- See [RESEARCH.md](RESEARCH.md) and [DEPENDENCIES.md](DEPENDENCIES.md).
+- See [RESEARCH.md](RESEARCH.md), [FL12_PARITY.md](FL12_PARITY.md), [ADR-001](ADR-001-native-stack.md), and [DEPENDENCIES.md](DEPENDENCIES.md).
 
 ## Definition of done for this milestone
 
-A user can create a four-channel beat, hear it through native PipeWire, save/reopen it safely, recover a manually autosaved copy, and export a deterministic WAV — with automated evidence for each claim in the table above.
+A user can create multi-pattern music with a channel rack and piano roll, place pattern clips in a Song-mode playlist, mix them through a master/insert mixer with live meters, hear it through native PipeWire, save/reopen it safely with v3 persistence and recovery, and export a deterministic WAV — with automated evidence for each claim above and explicit documentation of what is still missing.

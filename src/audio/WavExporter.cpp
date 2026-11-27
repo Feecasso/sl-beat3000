@@ -17,7 +17,7 @@ void fail(QString *error, const QString &text) {
 
 namespace WavExporter {
 
-bool render(const Pattern &pattern, const QString &path, int bars,
+bool render(const Song &song, const QString &path, int bars,
             bool allowOverwrite, QString *error, int sampleRate) {
     if (path.isEmpty()) {
         fail(error, QObject::tr("Choose a local WAV filename."));
@@ -45,10 +45,11 @@ bool render(const Pattern &pattern, const QString &path, int bars,
     }
 
     Engine engine(rate);
-    engine.applyPattern(pattern);
+    engine.applySong(song);
     engine.setPlaying(true);
-    const double stepFrames = double(rate) * 15.0 / double(std::clamp(pattern.tempo, 40, 240));
-    const int totalFrames = std::max(1, int(std::lround(stepFrames * kStepsPerBar * bars)));
+    const double stepFrames = double(rate) * 15.0 / double(std::clamp(song.tempo, 40, 240));
+    const int stepsPerBar = song.patterns[song.activePattern].stepsPerBar;
+    const int totalFrames = std::max(1, int(std::lround(stepFrames * stepsPerBar * bars)));
 
     constexpr int kChunkFrames = 4096;
     std::vector<float> buffer(size_t(kChunkFrames) * Engine::kOutputChannels);

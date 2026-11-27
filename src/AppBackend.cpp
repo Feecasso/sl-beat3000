@@ -6,15 +6,20 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QStandardPaths>
 #include <QObject>
+#include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace {
-bool validChannel(int channel) { return channel >= 0 && channel < kChannelCount; }
-bool validStep(int index) { return index >= 0 && index < kStepsPerBar; }
+float clampFloat(double value, float low, float high) {
+    return float(std::clamp(value, double(low), double(high)));
+}
+
+int clampInt(int value, int low, int high) {
+    return std::clamp(value, low, high);
+}
 } // namespace
 
 AppBackend::AppBackend(QObject *parent)
@@ -46,6 +51,14 @@ AppBackend::AppBackend(QObject *parent)
         }
     });
     playheadTimer_.start();
+
+    meterTimer_.setInterval(90);
+    connect(&meterTimer_, &QTimer::timeout, this, [this] {
+        if (engine_.playing()) emit changed();
+    });
+    meterTimer_.start();
+
+    applyAudio();
     checkRecovery();
 }
 
@@ -67,51 +80,654 @@ void AppBackend::markDirty() {
 }
 
 void AppBackend::pushUndo() {
-    undo_.push_back(pattern_);
-    if (undo_.size() > 100) undo_.erase(undo_.begin());
+    undo_.push_back(song_);
+    if (undo_.size() > 40) undo_.erase(undo_.begin());
     redo_.clear();
     emit historyChanged();
 }
 
 void AppBackend::applyAudio() {
-    engine_.applyPattern(pattern_);
+    engine_.applySong(song_);
 }
 
-void AppBackend::applyPattern(const Pattern &pattern) {
-    pattern_ = pattern;
+void AppBackend::applySong(const Song &song) {
+    song_ = song;
     applyAudio();
     emit changed();
     emit playheadChanged();
 }
 
-bool AppBackend::stepOn(int channel, int index) const {
-    return validChannel(channel) && validStep(index) && pattern_.channels[channel].on[index];
+int AppBackend::noteAt(int channel, int step) const {
+    if (!validChannel(channel) || step < 0 || step >= stepsPerBar()) return -1;
+    const auto &pattern = song_.patterns[song_.activePattern];
+    for (int i = 0; i < pattern.noteCount; ++i) {
+        const auto &note = pattern.notes[i];
+        if (note.channel == channel && note.start == step) return i;
+    }
+    return -1;
 }
 
-int AppBackend::velocity(int channel, int index) const {
-    return validChannel(channel) && validStep(index)
-               ? pattern_.channels[channel].velocity[index] : 0;
+bool AppBackend::stepOn(int channel, int step) const {
+    return noteAt(channel, step) >= 0;
+}
+
+int AppBackend::velocity(int channel, int step) const {
+    const int index = noteAt(channel, step);
+    return index < 0 ? 0 : song_.patterns[song_.activePattern].notes[index].velocity;
 }
 
 QString AppBackend::channelName(int channel) const {
-    return validChannel(channel) ? pattern_.channels[channel].name : QString();
-}
-
-bool AppBackend::channelMute(int channel) const {
-    return validChannel(channel) && pattern_.channels[channel].mute;
-}
-
-bool AppBackend::channelSolo(int channel) const {
-    return validChannel(channel) && pattern_.channels[channel].solo;
+    return validChannel(channel) ? song_.channels[channel].name : QString();
 }
 
 double AppBackend::channelGain(int channel) const {
-    return validChannel(channel) ? double(pattern_.channels[channel].gain) : 0.0;
+    return validChannel(channel) ? double(song_.channels[channel].gain) : 0.0;
+}
+
+double AppBackend::channelPan(int channel) const {
+    return validChannel(channel) ? double(song_.channels[channel].pan) : 0.0;
+}
+
+bool AppBackend::channelMute(int channel) const {
+    return validChannel(channel) && song_.channels[channel].mute;
+}
+
+bool AppBackend::channelSolo(int channel) const {
+    return validChannel(channel) && song_.channels[channel].solo;
+}
+
+int AppBackend::channelInstrument(int channel) const {
+    return validChannel(channel) ? song_.channels[channel].instrument : -1;
+}
+
+int AppBackend::channelMixerTrack(int channel) const {
+    return validChannel(channel) ? song_.channels[channel].mixerTrack : -1;
+}
+
+int AppBackend::channelBaseNote(int channel) const {
+    return validChannel(channel) ? song_.channels[channel].baseNote : -1;
+}
+
+QString AppBackend::patternName(int pattern) const {
+    return validPattern(pattern) ? song_.patterns[pattern].name : QString();
+}
+
+int AppBackend::patternSteps(int pattern) const {
+    return validPattern(pattern) ? song_.patterns[pattern].stepsPerBar : 0;
+}
+
+int AppBackend::patternSwing(int pattern) const {
+    return validPattern(pattern) ? song_.patterns[pattern].swing : 0;
+}
+
+int AppBackend::noteCount() const {
+    return validPattern(song_.activePattern) ? song_.patterns[song_.activePattern].noteCount : 0;
+}
+
+int AppBackend::noteChannel(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].channel : -1;
+}
+
+int AppBackend::noteStart(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].start : -1;
+}
+
+int AppBackend::noteLength(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].length : 0;
+}
+
+int AppBackend::notePitch(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].pitch : -1;
+}
+
+int AppBackend::noteVelocity(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].velocity : 0;
+}
+
+int AppBackend::noteProbability(int index) const {
+    return index >= 0 && index < noteCount()
+               ? song_.patterns[song_.activePattern].notes[index].probability : 0;
+}
+
+int AppBackend::clipCount() const { return song_.clipCount; }
+
+int AppBackend::clipTrack(int index) const {
+    return validClip(index) ? song_.clips[index].track : -1;
+}
+
+int AppBackend::clipType(int index) const {
+    return validClip(index) ? song_.clips[index].type : -1;
+}
+
+int AppBackend::clipPattern(int index) const {
+    return validClip(index) ? song_.clips[index].pattern : -1;
+}
+
+int AppBackend::clipStartBar(int index) const {
+    return validClip(index) ? song_.clips[index].startBar : -1;
+}
+
+int AppBackend::clipLengthBars(int index) const {
+    return validClip(index) ? song_.clips[index].lengthBars : 0;
+}
+
+int AppBackend::clipColor(int index) const {
+    return validClip(index) ? song_.clips[index].color : 0;
+}
+
+bool AppBackend::clipMute(int index) const {
+    return validClip(index) && song_.clips[index].mute;
+}
+
+QString AppBackend::mixerName(int track) const {
+    return validMixerTrack(track) ? song_.mixer[track].name : QString();
+}
+
+double AppBackend::mixerVolume(int track) const {
+    return validMixerTrack(track) ? double(song_.mixer[track].volume) : 0.0;
+}
+
+double AppBackend::mixerPan(int track) const {
+    return validMixerTrack(track) ? double(song_.mixer[track].pan) : 0.0;
+}
+
+bool AppBackend::mixerMute(int track) const {
+    return validMixerTrack(track) && song_.mixer[track].mute;
+}
+
+bool AppBackend::mixerSolo(int track) const {
+    return validMixerTrack(track) && song_.mixer[track].solo;
+}
+
+double AppBackend::meter(int track) const {
+    return double(engine_.meter(track));
 }
 
 bool AppBackend::fileExists(const QUrl &url) const {
     const QString path = url.toLocalFile();
     return !path.isEmpty() && QFile::exists(path);
+}
+
+void AppBackend::toggleStep(int channel, int step) {
+    if (!validChannel(channel) || step < 0 || step >= stepsPerBar()) return;
+    pushUndo();
+    auto &pattern = song_.patterns[song_.activePattern];
+    const int index = noteAt(channel, step);
+    if (index >= 0) {
+        for (int i = index + 1; i < pattern.noteCount; ++i)
+            pattern.notes[i - 1] = pattern.notes[i];
+        --pattern.noteCount;
+    } else if (pattern.noteCount < kMaxNotesPerPattern) {
+        auto &note = pattern.notes[pattern.noteCount++];
+        note.channel = channel;
+        note.start = step;
+        note.length = 1;
+        note.pitch = song_.channels[channel].baseNote;
+        note.velocity = 96;
+        note.probability = 100;
+    }
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setStepVelocity(int channel, int step, int value) {
+    const int index = noteAt(channel, step);
+    if (index < 0) return;
+    setNoteVelocity(index, value);
+}
+
+bool AppBackend::addNote(int channel, int start, int length, int pitch, int velocity) {
+    if (!validChannel(channel) || !validPattern(song_.activePattern)) return false;
+    const int steps = stepsPerBar();
+    if (start < 0 || start >= steps || length < 1 || start + length > steps ||
+        pitch < 0 || pitch > 127 || velocity < 1 || velocity > 127)
+        return false;
+    pushUndo();
+    auto &pattern = song_.patterns[song_.activePattern];
+    int index = noteAt(channel, start);
+    if (index < 0 && pattern.noteCount >= kMaxNotesPerPattern) {
+        undo_.pop_back();
+        emit historyChanged();
+        return false;
+    }
+    if (index < 0) index = pattern.noteCount++;
+    auto &note = pattern.notes[index];
+    note.channel = channel;
+    note.start = start;
+    note.length = length;
+    note.pitch = pitch;
+    note.velocity = quint8(velocity);
+    note.probability = 100;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+void AppBackend::removeNote(int index) {
+    if (index < 0 || index >= noteCount()) return;
+    pushUndo();
+    auto &pattern = song_.patterns[song_.activePattern];
+    for (int i = index + 1; i < pattern.noteCount; ++i)
+        pattern.notes[i - 1] = pattern.notes[i];
+    --pattern.noteCount;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setNotePitch(int index, int pitch) {
+    if (index < 0 || index >= noteCount() || pitch < 0 || pitch > 127) return;
+    auto &note = song_.patterns[song_.activePattern].notes[index];
+    if (note.pitch == pitch) return;
+    pushUndo();
+    note.pitch = pitch;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setNoteLength(int index, int length) {
+    if (index < 0 || index >= noteCount()) return;
+    auto &note = song_.patterns[song_.activePattern].notes[index];
+    const int clamped = clampInt(length, 1, stepsPerBar() - note.start);
+    if (note.length == clamped) return;
+    pushUndo();
+    note.length = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setNoteVelocity(int index, int value) {
+    if (index < 0 || index >= noteCount()) return;
+    auto &note = song_.patterns[song_.activePattern].notes[index];
+    const auto clamped = quint8(clampInt(value, 1, 127));
+    if (note.velocity == clamped) return;
+    pushUndo();
+    note.velocity = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+bool AppBackend::addChannel() {
+    if (song_.channelCount >= kMaxChannels) return false;
+    pushUndo();
+    const int index = song_.channelCount++;
+    if (song_.channelCount >= song_.mixerTrackCount &&
+        song_.mixerTrackCount < kMaxMixerTracks) {
+        const int track = song_.mixerTrackCount++;
+        song_.mixer[track].name = QStringLiteral("Insert %1").arg(track);
+    }
+    auto &channel = song_.channels[index];
+    channel = ChannelState{};
+    channel.name = defaultChannelName(index);
+    channel.instrument = int(InstrumentType::Subtractive);
+    channel.baseNote = 60;
+    channel.mixerTrack = std::min(index + 1, song_.mixerTrackCount - 1);
+    channel.pan = (index % 2 == 0) ? -0.12f : 0.12f;
+    channel.color = index % 8;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+void AppBackend::removeChannel(int channel) {
+    if (!validChannel(channel) || song_.channelCount <= 1) return;
+    pushUndo();
+    for (int i = channel + 1; i < song_.channelCount; ++i)
+        song_.channels[i - 1] = song_.channels[i];
+    --song_.channelCount;
+    for (int p = 0; p < song_.patternCount; ++p) {
+        auto &pattern = song_.patterns[p];
+        int kept = 0;
+        for (int i = 0; i < pattern.noteCount; ++i) {
+            auto note = pattern.notes[i];
+            if (note.channel == channel) continue;
+            if (note.channel > channel) --note.channel;
+            pattern.notes[kept++] = note;
+        }
+        pattern.noteCount = kept;
+    }
+    for (int i = 0; i < song_.channelCount; ++i)
+        song_.channels[i].mixerTrack = std::min(i + 1, song_.mixerTrackCount - 1);
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::renameChannel(int channel, const QString &name) {
+    if (!validChannel(channel) || name.isEmpty() || name.size() > 64) return;
+    if (song_.channels[channel].name == name) return;
+    pushUndo();
+    song_.channels[channel].name = name;
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setChannelGain(int channel, double value) {
+    if (!validChannel(channel) || !std::isfinite(value)) return;
+    const auto clamped = clampFloat(value, 0.0f, 1.0f);
+    if (song_.channels[channel].gain == clamped) return;
+    const bool continuingEdit = gainEditChannel_ == channel &&
+                                lastGainChange_.isValid() && lastGainChange_.elapsed() < 800;
+    if (!continuingEdit) pushUndo();
+    gainEditChannel_ = channel;
+    lastGainChange_.restart();
+    song_.channels[channel].gain = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setChannelPan(int channel, double value) {
+    if (!validChannel(channel) || !std::isfinite(value)) return;
+    const auto clamped = clampFloat(value, -1.0f, 1.0f);
+    if (song_.channels[channel].pan == clamped) return;
+    pushUndo();
+    song_.channels[channel].pan = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::toggleMute(int channel) {
+    if (!validChannel(channel)) return;
+    pushUndo();
+    song_.channels[channel].mute = !song_.channels[channel].mute;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::toggleSolo(int channel) {
+    if (!validChannel(channel)) return;
+    pushUndo();
+    song_.channels[channel].solo = !song_.channels[channel].solo;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setChannelInstrument(int channel, int instrument) {
+    if (!validChannel(channel) || instrument < 0 ||
+        instrument > int(InstrumentType::Bass))
+        return;
+    if (song_.channels[channel].instrument == instrument) return;
+    pushUndo();
+    song_.channels[channel].instrument = instrument;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setChannelMixerTrack(int channel, int track) {
+    if (!validChannel(channel) || track < 1 || track >= song_.mixerTrackCount) return;
+    if (song_.channels[channel].mixerTrack == track) return;
+    pushUndo();
+    song_.channels[channel].mixerTrack = track;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setChannelBaseNote(int channel, int pitch) {
+    if (!validChannel(channel) || pitch < 0 || pitch > 127) return;
+    if (song_.channels[channel].baseNote == pitch) return;
+    pushUndo();
+    song_.channels[channel].baseNote = pitch;
+    markDirty();
+    emit changed();
+}
+
+bool AppBackend::addPattern() {
+    if (song_.patternCount >= kMaxPatterns) return false;
+    pushUndo();
+    const int index = song_.patternCount++;
+    song_.patterns[index] = PatternState{};
+    song_.patterns[index].name = QStringLiteral("Pattern %1").arg(index + 1);
+    song_.patterns[index].stepsPerBar = stepsPerBar();
+    song_.activePattern = index;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+bool AppBackend::duplicatePattern() {
+    if (song_.patternCount >= kMaxPatterns) return false;
+    pushUndo();
+    const int index = song_.patternCount++;
+    song_.patterns[index] = song_.patterns[song_.activePattern];
+    song_.patterns[index].name = QStringLiteral("%1 copy").arg(
+        song_.patterns[song_.activePattern].name);
+    song_.activePattern = index;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+void AppBackend::selectPattern(int pattern) {
+    if (!validPattern(pattern) || song_.activePattern == pattern) return;
+    pushUndo();
+    song_.activePattern = pattern;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::renamePattern(int pattern, const QString &name) {
+    if (!validPattern(pattern) || name.isEmpty() || name.size() > 64) return;
+    if (song_.patterns[pattern].name == name) return;
+    pushUndo();
+    song_.patterns[pattern].name = name;
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setStepsPerBar(int steps) {
+    const int clamped = clampInt(steps, 4, kMaxSteps);
+    const int aligned = std::max(4, clamped - clamped % 4);
+    auto &pattern = song_.patterns[song_.activePattern];
+    if (pattern.stepsPerBar == aligned) return;
+    pushUndo();
+    pattern.stepsPerBar = aligned;
+    int kept = 0;
+    for (int i = 0; i < pattern.noteCount; ++i) {
+        auto note = pattern.notes[i];
+        if (note.start >= aligned) continue;
+        note.length = std::min(note.length, aligned - note.start);
+        pattern.notes[kept++] = note;
+    }
+    pattern.noteCount = kept;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setSwing(int value) {
+    const int clamped = clampInt(value, 0, 60);
+    auto &pattern = song_.patterns[song_.activePattern];
+    if (pattern.swing == clamped) return;
+    pushUndo();
+    pattern.swing = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+bool AppBackend::addClip(int track, int pattern, int startBar, int lengthBars) {
+    if (track < 1 || track >= song_.mixerTrackCount || !validPattern(pattern) ||
+        startBar < 0 || startBar >= 256 || lengthBars < 1 || startBar + lengthBars > 256 ||
+        song_.clipCount >= kMaxPlaylistClips)
+        return false;
+    for (int i = 0; i < song_.clipCount; ++i) {
+        const auto &clip = song_.clips[i];
+        if (clip.track == track && clip.startBar == startBar &&
+            clip.pattern == pattern && clip.type == int(ClipType::Pattern))
+            return false;
+    }
+    pushUndo();
+    auto &clip = song_.clips[song_.clipCount++];
+    clip = PlaylistClip{};
+    clip.track = track;
+    clip.type = int(ClipType::Pattern);
+    clip.pattern = pattern;
+    clip.startBar = startBar;
+    clip.lengthBars = std::min(lengthBars, 256 - startBar);
+    clip.color = pattern % 8;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+void AppBackend::removeClip(int index) {
+    if (!validClip(index)) return;
+    pushUndo();
+    for (int i = index + 1; i < song_.clipCount; ++i)
+        song_.clips[i - 1] = song_.clips[i];
+    --song_.clipCount;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::resizeClip(int index, int lengthBars) {
+    if (!validClip(index)) return;
+    auto &clip = song_.clips[index];
+    const int maxBars = 256 - clip.startBar;
+    const int clamped = clampInt(lengthBars, 1, maxBars);
+    if (clip.lengthBars == clamped) return;
+    pushUndo();
+    clip.lengthBars = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::moveClip(int index, int track, int startBar) {
+    if (!validClip(index) || track < 1 || track >= song_.mixerTrackCount ||
+        startBar < 0 || startBar + song_.clips[index].lengthBars > 256)
+        return;
+    auto &clip = song_.clips[index];
+    if (clip.track == track && clip.startBar == startBar) return;
+    pushUndo();
+    clip.track = track;
+    clip.startBar = startBar;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setClipPattern(int index, int pattern) {
+    if (!validClip(index) || !validPattern(pattern)) return;
+    auto &clip = song_.clips[index];
+    if (clip.pattern == pattern && clip.type == int(ClipType::Pattern)) return;
+    pushUndo();
+    clip.type = int(ClipType::Pattern);
+    clip.pattern = pattern;
+    clip.color = pattern % 8;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::toggleClipMute(int index) {
+    if (!validClip(index)) return;
+    pushUndo();
+    song_.clips[index].mute = !song_.clips[index].mute;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setMixerVolume(int track, double value) {
+    if (!validMixerTrack(track) || !std::isfinite(value)) return;
+    const auto clamped = clampFloat(value, 0.0f, 1.5f);
+    if (song_.mixer[track].volume == clamped) return;
+    pushUndo();
+    song_.mixer[track].volume = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setMixerPan(int track, double value) {
+    if (!validMixerTrack(track) || !std::isfinite(value)) return;
+    const auto clamped = clampFloat(value, -1.0f, 1.0f);
+    if (song_.mixer[track].pan == clamped) return;
+    pushUndo();
+    song_.mixer[track].pan = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::toggleMixerMute(int track) {
+    if (!validMixerTrack(track)) return;
+    pushUndo();
+    song_.mixer[track].mute = !song_.mixer[track].mute;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::toggleMixerSolo(int track) {
+    if (!validMixerTrack(track)) return;
+    pushUndo();
+    song_.mixer[track].solo = !song_.mixer[track].solo;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::renameMixerTrack(int track, const QString &name) {
+    if (!validMixerTrack(track) || name.isEmpty() || name.size() > 64) return;
+    if (song_.mixer[track].name == name) return;
+    pushUndo();
+    song_.mixer[track].name = name;
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setSongMode(bool enabled) {
+    if (song_.songMode == enabled) return;
+    pushUndo();
+    song_.songMode = enabled;
+    engine_.rewind();
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setTempo(int value) {
+    const int clamped = clampInt(value, 40, 240);
+    if (song_.tempo == clamped) return;
+    pushUndo();
+    song_.tempo = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
+}
+
+void AppBackend::setLoopBars(int value) {
+    const int clamped = clampInt(value, 1, 16);
+    if (song_.loopBars == clamped) return;
+    pushUndo();
+    song_.loopBars = clamped;
+    applyAudio();
+    markDirty();
+    emit changed();
 }
 
 void AppBackend::beginGainEdit(int channel) {
@@ -122,82 +738,6 @@ void AppBackend::beginGainEdit(int channel) {
 
 void AppBackend::endGainEdit() {
     gainEditChannel_ = -1;
-}
-
-void AppBackend::toggleStep(int channel, int index) {
-    if (!validChannel(channel) || !validStep(index)) return;
-    pushUndo();
-    auto &step = pattern_.channels[channel].on[index];
-    step = !step;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::setVelocity(int channel, int index, int value) {
-    if (!validChannel(channel) || !validStep(index)) return;
-    const auto clamped = quint8(std::clamp(value, 1, 127));
-    if (pattern_.channels[channel].velocity[index] == clamped) return;
-    pushUndo();
-    pattern_.channels[channel].velocity[index] = clamped;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::toggleMute(int channel) {
-    if (!validChannel(channel)) return;
-    pushUndo();
-    auto &mute = pattern_.channels[channel].mute;
-    mute = !mute;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::toggleSolo(int channel) {
-    if (!validChannel(channel)) return;
-    pushUndo();
-    auto &solo = pattern_.channels[channel].solo;
-    solo = !solo;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::setChannelGain(int channel, double value) {
-    if (!validChannel(channel) || !std::isfinite(value)) return;
-    const auto clamped = float(std::clamp(value, 0.0, 1.0));
-    if (pattern_.channels[channel].gain == clamped) return;
-    const bool continuingEdit = gainEditChannel_ == channel &&
-                                lastGainChange_.isValid() && lastGainChange_.elapsed() < 800;
-    if (!continuingEdit) pushUndo();
-    gainEditChannel_ = channel;
-    lastGainChange_.restart();
-    pattern_.channels[channel].gain = clamped;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::setTempo(int value) {
-    const int clamped = std::clamp(value, 40, 240);
-    if (pattern_.tempo == clamped) return;
-    pushUndo();
-    pattern_.tempo = clamped;
-    applyAudio();
-    markDirty();
-    emit changed();
-}
-
-void AppBackend::setLoopBars(int value) {
-    const int clamped = std::clamp(value, 1, 4);
-    if (pattern_.loopBars == clamped) return;
-    pushUndo();
-    pattern_.loopBars = clamped;
-    applyAudio();
-    markDirty();
-    emit changed();
 }
 
 void AppBackend::togglePlayback() {
@@ -223,8 +763,8 @@ void AppBackend::stop() {
 
 void AppBackend::undo() {
     if (undo_.empty()) return;
-    redo_.push_back(pattern_);
-    applyPattern(undo_.back());
+    redo_.push_back(song_);
+    applySong(undo_.back());
     undo_.pop_back();
     markDirty();
     emit historyChanged();
@@ -233,8 +773,8 @@ void AppBackend::undo() {
 
 void AppBackend::redo() {
     if (redo_.empty()) return;
-    undo_.push_back(pattern_);
-    applyPattern(redo_.back());
+    undo_.push_back(song_);
+    applySong(redo_.back());
     redo_.pop_back();
     markDirty();
     emit historyChanged();
@@ -244,7 +784,7 @@ void AppBackend::redo() {
 bool AppBackend::save(const QUrl &url, bool allowOverwrite) {
     const QString path = url.toLocalFile();
     QString error;
-    if (!Project::writeAtomic(path, pattern_, allowOverwrite, &error)) {
+    if (!Project::writeAtomic(path, song_, allowOverwrite, &error)) {
         setStatus(QStringLiteral("Save failed: %1").arg(error));
         return false;
     }
@@ -283,20 +823,21 @@ bool AppBackend::load(const QUrl &url) {
     undo_.clear();
     redo_.clear();
     emit historyChanged();
-    applyPattern(*parsed);
+    applySong(*parsed);
     currentPath_ = QUrl::fromLocalFile(path);
     dirty_ = false;
     emit dirtyChanged();
     emit pathChanged();
     clearRecovery();
-    setStatus(version == 1 ? QStringLiteral("Loaded a version 1 project; saving will upgrade it.")
-                           : QStringLiteral("Project loaded."));
+    setStatus(version < Project::kCurrentVersion
+                  ? QStringLiteral("Loaded a legacy project; saving will upgrade it.")
+                  : QStringLiteral("Project loaded."));
     return true;
 }
 
 bool AppBackend::exportWav(const QUrl &url, int bars, bool allowOverwrite) {
     QString error;
-    if (!WavExporter::render(pattern_, url.toLocalFile(), bars, allowOverwrite, &error)) {
+    if (!WavExporter::render(song_, url.toLocalFile(), bars, allowOverwrite, &error)) {
         setStatus(QStringLiteral("Export failed: %1").arg(error));
         return false;
     }
@@ -336,7 +877,7 @@ void AppBackend::autosaveNow() {
         return;
     }
     QString error;
-    if (!Project::writeAtomic(path, pattern_, true, &error)) {
+    if (!Project::writeAtomic(path, song_, true, &error)) {
         setStatus(QStringLiteral("Autosave failed: %1").arg(error));
         return;
     }
@@ -361,10 +902,8 @@ bool AppBackend::restoreRecovery() {
         setStatus(QStringLiteral("Recovery file is invalid: %1").arg(error));
         return false;
     }
-    applyPattern(*parsed);
+    applySong(*parsed);
     markDirty();
-    // Recovered work has no trustworthy destination path. Clearing it prevents
-    // a later Ctrl+S from overwriting whichever project happened to be open.
     currentPath_ = QUrl();
     emit pathChanged();
     clearRecovery();

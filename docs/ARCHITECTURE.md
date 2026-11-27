@@ -1,57 +1,61 @@
 # Architecture
 
-SL Beat3000 is a small, explicitly layered native application. The goal is to keep composition state, audio rendering, device I/O, and UI concerns separate so that playback and export use exactly the same sound generator.
+SL Beat3000 is a layered native application. Composition state, audio rendering, device I/O, and UI concerns stay separate so playback and export use exactly the same sound generator.
 
 ## Layers
 
 ```
-QML UI (src/Main.qml)
+QML UI (src/Main.qml — rack, piano roll, playlist, mixer)
         |
 AppBackend (src/AppBackend.{h,cpp})       UI controller, history, persistence
         |                        \
-Pattern (src/core/Pattern.*)     Project (src/core/Project.*)
-        |                              atomic .slb JSON
+Song (src/core/Pattern.*)        Project (src/core/Project.*)
+        |                              atomic .slb JSON v3
 Engine (src/audio/Engine.*)              deterministic renderer
         |                        \
 PipeWireOutput                   WavExporter
 (native stream)                  (libsndfile PCM16 WAV)
 ```
 
-### `core/`
+## `core/`
 
-- `Pattern.h/.cpp` holds plain, copyable composition state: tempo, loop length, four channels, sixteen steps each, velocity, gain, mute/solo, names, and preserved unknown JSON fields.
-- `Project.h/.cpp` implements the `.slb` JSON format. `parse()` is strict: wrong types, ranges, sizes, versions, or missing fields are rejected with a human-readable error. `writeAtomic()` writes through `QSaveFile` and honours an explicit overwrite policy.
-- Version 1 (`steps` rows of booleans) is migrated in memory to version 2 (`channels` with step objects). Unknown top-level fields are preserved verbatim for a future version.
+- `Pattern.h/.cpp` actually holds a whole `Song`: global rack channels, named patterns with notes, playlist clips, and mixer tracks. The old `Pattern` name remains as a type alias for source compatibility. Caps are explicit: 32 channels, 32 patterns, 64 steps per pattern, 512 notes per pattern, 512 playlist clips, 32 mixer tracks, 8 reserved FX slots per track.
+- `Note` covers both step-sequencer rows and piano-roll events: channel, step start, step length, MIDI pitch, velocity, and probability. Steps are notes with length 1 at the channel's base pitch, so the two editors edit the same data.
+- `PlaylistClip` supports pattern, audio, and automation clip types at the model/serialization level; only pattern clips have an editor and a renderer today.
+- `validSong()` is the single validation gate used by both the parser and the backend.
+- `Project.h/.cpp` implements strict `.slb` JSON v3. Version 1 (`steps` booleans) and version 2 (channels with step objects) are migrated in memory to v3 notes. Unknown top-level and per-pattern fields are preserved. `writeAtomic()` uses `QSaveFile` and an explicit overwrite policy.
 
-### `audio/`
+## `audio/`
 
-- `Engine` is the shared renderer. It keeps an atomic mirror of the pattern so the audio thread never reads UI-owned memory. `render()` performs no allocation, locking, Qt calls, or file I/O.
-- `PipeWireOutput` owns a native `pw_stream` and a `pw_thread_loop`. Its process callback asks `Engine` to fill interleaved stereo float buffers directly. Stream events are delivered on the PipeWire loop and reported to the UI through a Qt signal.
-- `WavExporter` creates an independent `Engine`, renders the requested number of bars in 4096-frame chunks, and writes a 16-bit PCM WAV through libsndfile. Live playback and export therefore cannot drift because of different synthesis code.
+- `Engine` mirrors the song into atomic-only arrays so the audio thread never reads UI-owned memory. `render()` performs no allocation, locking, Qt calls, or file I/O.
+- The same `render()` fills live PipeWire buffers and offline export chunks. It resolves which patterns are active per timeline step (active pattern in Pattern mode, pattern clips in Song mode), applies swing, note probability, eight original synth engines, channel gain/pan/mute/solo, and master/insert mixer volume, pan, mute, and solo.
+- Voices are deterministic functions of pitch, age, velocity, and sample rate: kick, snare, closed/open hat, subtractive, FM, additive, and bass. There are no samples or imported sounds.
+- `PipeWireOutput` owns a native `pw_stream` and `pw_thread_loop`; stream events reach the UI via Qt signals.
+- `WavExporter` builds an independent `Engine`, renders the requested bars in 4096-frame chunks, and writes 48 kHz 16-bit stereo WAV through libsndfile.
 
-### UI controller
+## UI controller
 
-`AppBackend` owns the authoritative `Pattern`, a single `Engine`, the PipeWire output, undo/redo stacks (100 states), file operations, recovery, and status text. QML binds to Qt properties and calls `Q_INVOKABLE` methods. Gain edits are coalesced within an 800 ms window so a slider drag does not fill the undo history.
+`AppBackend` owns the authoritative `Song`, one `Engine`, the PipeWire output, 40-state undo/redo stacks, project/recovery I/O, and QML-facing properties and invokables. Gain knob drags are coalesced within an 800 ms window. QML binds to `changed()`, `playheadChanged()`, `statusChanged()`, and meter updates; it never mutates the model directly.
 
 ## Audio path
 
-1. UI edits update `Pattern` and call `Engine::applyPattern()`.
-2. `Engine::applyPattern()` copies only atomic-compatible values into the engine mirror.
+1. UI edits update `Song` and call `Engine::applySong()`.
+2. `applySong()` copies only atomic-compatible values into the engine mirror.
 3. PipeWire's process callback calls `Engine::render(float*, frames)`.
-4. When stopped, `render()` writes silence; the same call path still runs.
+4. When stopped, `render()` still writes silence, so device continuity is preserved.
 
-The configured PipeWire node latency is `1024/48000` (approximately 21.3 ms). No plugin hosting, MIDI, recording, effects, or mixer buses exist in this milestone.
+The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a configuration value, not a measured round-trip latency.
 
 ## Persistence path
 
-- Save: `AppBackend::save()` → `Project::writeAtomic()` → `QSaveFile` commit → update current path and clear dirty flag.
-- Open: file size and JSON validation → version detection/migration → `AppBackend::applyPattern()`.
-- Recovery: `autosaveNow()` writes `<AppLocalDataLocation>/autosave.slb` with overwrite allowed. On startup, a valid recovery file enables a Restore/Discard banner. Restoring removes the recovery file.
+- Save: `AppBackend::save()` → `Project::writeAtomic()` → `QSaveFile` commit → update current path, clear dirty flag, remove recovery copy.
+- Open: size/JSON validation → version detection/migration → `applySong()` → clear recovery copy.
+- Recovery: `autosaveNow()` writes `<AppLocalDataLocation>/autosave.slb`; a valid file enables a Restore/Discard banner on the next launch. Restoring clears the current path so Ctrl+S cannot overwrite an unrelated project.
 
 ## Verification seams
 
-- `SLBEAT_NO_AUDIO=1` skips opening a PipeWire stream while leaving the transport usable, enabling headless GUI smoke tests.
+- `SLBEAT_NO_AUDIO=1` skips opening a PipeWire stream while keeping the transport usable, enabling headless GUI smoke tests.
 - A positional project argument plus `--play` loads and starts a project from the CLI for reproducible playback checks.
-- `bin/test` builds a QtTest binary with the same `Engine`, `Project`, and `WavExporter` sources used by the app. One test compares decoded WAV samples with a direct `Engine::render()` output within PCM16 quantization tolerance.
+- `bin/test` builds QtTest against the same `Engine`, `Project`, and `WavExporter` sources as the app, including a decoded-WAV vs direct-engine comparison.
 
-Known design limits are listed in [FEATURES.md](FEATURES.md) and [STATUS.md](STATUS.md).
+Known limits are in [FEATURES.md](FEATURES.md), [FL12_PARITY.md](FL12_PARITY.md), and [STATUS.md](STATUS.md). The decision to keep this in-house stack instead of adopting a large DAW engine is recorded in [ADR-001](ADR-001-native-stack.md).

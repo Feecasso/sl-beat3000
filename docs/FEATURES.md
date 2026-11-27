@@ -1,46 +1,59 @@
 # Feature matrix and gaps
 
-This project is inspired by FL Studio 12's channel-rack workflow. The table describes **this implementation only**; it is not a compatibility claim and is not based on executing FL Studio.
+This project is an original, clean-room workstation inspired by FL Studio 12.1's workflow. The table describes **this implementation only**; it is not a compatibility claim. See [FL12_PARITY.md](FL12_PARITY.md) for the behavior-level comparison and [STATUS.md](STATUS.md) for verification evidence.
 
-## Implemented in the first milestone
+## Implemented
 
 | Area | What works |
 |---|---|
-| Channel rack | Four channels (Kick, Snare, Closed hat, Open hat), 16 steps in four-step groups |
-| Look and feel | Original classic FL-era grey/beveled channel-rack UI with gain knobs, LCD-style readouts, and grouped step pads |
-| Step editing | Toggle steps; per-step velocity 1–127 via right-click or wheel |
-| Channel controls | Mute, solo, 0–1 gain slider |
-| Transport | Play/stop, restart, 40–240 BPM tempo, 1–4 bar loop, live playhead highlight |
-| Audio output | Native PipeWire stereo stream at 48 kHz; no Qt Multimedia |
-| Sound source | Original deterministic synthesized voices; no samples or external assets |
-| Export | 1–16 bars, 48 kHz, 16-bit stereo WAV, explicit overwrite confirmation |
-| Projects | Native `.slb` JSON v2, strict validation, v1 migration, atomic saves |
-| Safety | Unknown top-level fields preserved; 4 MB project size cap; no silent overwrite |
-| Recovery | Manual autosave copy with Restore/Discard prompt on next launch |
-| Editing history | Undo/redo, 100 states, gain-drag coalescing |
-| Automation | QtTest suite; headless GUI smoke mode; CLI project load and `--play` |
+| Channel rack | Up to 32 named channels; M/S, gain, pan, instrument type, mixer routing; `+ CHANNEL` adds a channel and insert as needed |
+| Step sequencer | 4–64 steps per pattern in four-step groups; left-click toggles, right-click/wheel cycles velocity 1–127; live playhead |
+| Piano roll | Place notes on 36 visible pitches, move pitch, place/erase with left/right/Shift click, wheel velocity, ghost notes from other channels, note length via API/tests |
+| Patterns | Up to 32 named patterns; add, duplicate, select; per-pattern step count and swing 0–60% |
+| Sound sources | Eight original deterministic synth voices: kick, snare, closed/open hat, subtractive, FM, additive, bass |
+| Playlist | Up to 512 pattern clips across 256 bars and insert tracks; place, extend, resize, mute, remove; bar zoom; pattern/Song mode switching |
+| Mixer | Master plus up to 31 inserts; volume, pan, mute, solo, live float meters; per-channel routing |
+| Transport | Play/stop/restart, 40–240 BPM, 1–16 bar loop, space/L/R shortcuts |
+| Audio output | Native PipeWire stereo stream at 48 kHz; same renderer drives playback and export |
+| Export | 1–16 bars, 48 kHz 16-bit stereo WAV, explicit overwrite confirmation |
+| Projects | `.slb` JSON v3, strict validation, v1/v2 migration, atomic saves, unknown top-level and per-pattern field preservation |
+| Safety | 8 MB project size cap; no silent overwrite; recovery file cannot overwrite an unrelated project |
+| Recovery | Manual autosave copy with Restore/Discard banner on next launch |
+| Editing history | Undo/redo with 40 states; gain-knob drag coalescing |
+| Interface | Original FL-era-inspired grey/beveled skin, LCD-style readouts, knobs, group-colored steps, F5/F6/F7/F9 workspace switching, shortcut bar |
+| Automation | QtTest suite (30 checks), headless GUI smoke mode, CLI project load and `--play` |
+
+## Documented caps
+
+These are deliberate fixed capacities that keep the real-time renderer allocation-free; they are not claimed as unlimited:
+
+- 32 channels, 32 patterns, 64 steps per pattern, 512 notes per pattern.
+- 512 playlist clips, 256 playlist bars, 32 mixer tracks, 8 reserved FX slots per track.
+- 40 undo states, 8 MB project files, 1–16 bar exports.
 
 ## Deliberately not implemented
 
 | Area | Gap |
 |---|---|
-| FL Studio compatibility | No FLP import/export, no plugin bridge, no pattern conversion; the UI is an original visual homage, not pixel-identical to FL Studio |
-| Arrangement | No playlist, no multiple patterns, no song sections, no clip automation |
-| Editing | No piano roll, no note input, no sample import, no time signature or swing |
-| Audio | No recording, monitoring, effect chains, sends, mixer buses, or metering beyond the playhead |
-| Plugins | No VST, LV2, JACK client, CLAP, or instrument hosting |
+| FL compatibility | No FLP import/export, plugin bridge, or pattern conversion; the UI is an original homage, not pixel-identical |
+| Recording | No audio, MIDI, automation, or performance recording; no metronome or precount |
+| Automation | Clip type is serializable but has no editor, targets, or renderer |
+| Audio clips | Audio clip type is serializable but sample import, time stretch, pitch shift, and playback are absent |
+| Effects and plugins | Reserved FX slots have no DSP; no VST, LV2, CLAP, AU, or VST2 hosting or plugin manager |
 | MIDI | No MIDI input/output or external sync |
-| Persistence | No periodic background autosave, no project templates, no cloud sync |
-| Devices | No sample-rate selection in the UI, no device switching, no measured latency reporting |
-| UX | No localization, limited accessibility, no theme editor, no crash reporter |
-| Distribution | No packaged installer or desktop entry yet; build from source |
+| Mixer depth | No sends, sidechains, PDC, grouping, FX chains, hardware I/O, or track rename UI |
+| Editing | No drag/drop, copy/paste, slicing, selection tools, quantize, zoom, note probability UI, or snap menu |
+| Window system | One resizable window with workspaces; no detachable, dockable, or snapping panels |
+| Settings | No settings dialog; sample rate is fixed at 48 kHz; no device switching or measured latency |
+| Persistence | Manual autosave only; no periodic background autosave, templates, or crash reporter |
+| UX/distribution | No localization, advanced accessibility, theme editor, or installer package |
 
 ## What "deterministic" means here
 
-- Rendering the same `Pattern` twice produces identical float samples.
-- WAV export uses the same `Engine` code and step timing as live playback; a test compares decoded WAV samples against a direct engine render within PCM16 quantization tolerance.
-- Tempo changes take effect at the next render block; this does not preserve musical phase across a live tempo change.
+- Rendering the same `Song` twice produces identical float samples.
+- WAV export uses the same `Engine` code, voice functions, and step timing as live playback; a test compares decoded WAV samples against a direct `Engine::render()` within PCM16 quantization tolerance.
+- Tempo changes take effect at the next render block and do not preserve musical phase across a live change.
 
-## Non-goals for this milestone
+## License and provenance
 
-Feature parity with FL Studio, opening proprietary project files, using unlicensed sounds, and running Windows binaries are explicitly out of scope. See [FLP_RESEARCH.md](FLP_RESEARCH.md) for how compatibility could be approached safely in the future.
+Original application code is GPL-3.0-or-later. No FL Studio code, binaries, installer contents, samples, presets, or artwork are included. See [DEPENDENCIES.md](DEPENDENCIES.md), [RESEARCH.md](RESEARCH.md), and [ADR-001](ADR-001-native-stack.md).

@@ -1,12 +1,12 @@
 # SL Beat3000
 
-SL Beat3000 is an early, genuinely native Linux beat workstation. It is inspired by the channel-rack workflow of FL Studio 12, but it is **not** FL Studio, does not include FL Studio code or assets, and does not open FLP projects.
+SL Beat3000 is an early but genuinely native Linux music workstation. It is inspired by the workflow of FL Studio 12.1, but it is **not** FL Studio, contains no FL Studio code or assets, and does not open FLP projects. It is developed clean-room from public documentation and released under GPL-3.0-or-later.
 
-The first milestone is deliberately narrow: a four-channel, sixteen-step drum machine with reliable PipeWire playback, deterministic 16-bit WAV export, a strict native project format, undo/redo, and an automated test suite.
+The current milestone adds a general song model: global rack channels shared by up to 32 named patterns, a piano roll, a pattern-clip playlist with Song/Pattern modes, a master/insert mixer with live meters, eight original synth voices, swing, pan, velocity, and per-step probability. Playback and WAV export use the same deterministic, allocation-free renderer through native PipeWire.
 
-The interface uses an original, classic FL-era channel-rack skin: grey brushed panels, raised beveled buttons, gain knobs, inset LCD-style tempo/loop readouts, a grouped 16-step grid, and yellow/green/red LEDs. It is a visual homage — an "older twin brother", not a copy — with no FL Studio artwork, fonts, branding, or code included.
+The interface uses an original classic FL-era skin: grey brushed panels, raised beveled buttons, knobs, LCD-style readouts, group-colored step pads, and yellow/green/red LEDs. It is a visual homage, not a copy.
 
-> This is not suitable for irreplaceable work. Back up your projects. See [STATUS](docs/STATUS.md) and [FEATURES](docs/FEATURES.md) for exactly what is and is not implemented.
+> This is not suitable for irreplaceable work. Back up your projects. See [STATUS](docs/STATUS.md), [FEATURES](docs/FEATURES.md), and [FL12_PARITY](docs/FL12_PARITY.md) for exactly what is and is not implemented.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ bin/build
 bin/install-user
 ```
 
-This copies the binary to `~/.local/bin`, installs a `SL Beat3000` desktop entry, and places the original SVG/PNG launcher icon in `~/.local/share/icons/hicolor`. Search for **SL Beat3000** in the Omarchy launcher. It does not touch system directories or other users.
+This copies the binary to `~/.local/bin`, installs a `SL Beat3000` desktop entry, and places the original SVG/PNG launcher icon in `~/.local/share/icons/hicolor`. It does not touch system directories or other users.
 
 For automated GUI checks where no audio device should be opened:
 
@@ -51,21 +51,27 @@ A project can also be loaded and started from the command line for reproducible 
 build/sl-beat3000 /path/to/project.slb --play
 ```
 
-## Using the channel rack
+## Workspaces and editing
 
-- **Left-click** a step to toggle it.
-- **Right-click** a step to cycle velocity (32 → 64 → 96 → 120 → 32).
-- **Mouse wheel** over a step adjusts velocity by 8.
-- **M / S** mute or solo a channel. The slider sets channel gain.
-- **Space** starts or stops playback; **Restart** rewinds and plays.
-- Tempo is 40–240 BPM; loop length is 1–4 bars; playback follows the loop length.
-- **Export WAV…** renders 1–16 bars at 48 kHz, 16-bit stereo.
+| Workspace | What it does |
+|---|---|
+| Channel Rack (`F6`) | Toggle steps, set velocity, mute/solo, gain/pan knobs, add channels, choose pattern and swing |
+| Piano Roll (`F7`) | Draw/move notes on the selected channel, wheel velocity, right-click/Shift-click erase, ghost notes from other channels |
+| Playlist (`F5`) | Place the active pattern as a clip on an insert track; click to extend, wheel to resize, right-click to delete; switch to Song mode to hear clips |
+| Mixer (`F9`) | Master and insert volume, pan, mute, solo, and live meters |
+
+- **Left-click** a step or piano cell to toggle/place; **right-click** erases or cycles step velocity.
+- **Mouse wheel** over a step/note adjusts velocity; over a playlist clip resizes it.
+- **Space** plays/stops; **L** stops; **R** rewinds and plays.
+- Tempo is 40–240 BPM; loop length is 1–16 bars; pattern swing is 0–60%.
+- **Export WAV…** renders 1–16 bars at 48 kHz, 16-bit stereo, after overwrite confirmation.
 
 ### Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Space` | Play / stop |
+| `Space` / `L` / `R` | Play/stop · stop · rewind and play |
+| `F5` / `F6` / `F7` / `F9` | Playlist · Channel Rack · Piano Roll · Mixer |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y`, `Ctrl+Shift+Z` | Redo |
 | `Ctrl+S` | Save current project |
@@ -75,23 +81,25 @@ build/sl-beat3000 /path/to/project.slb --play
 
 ### Projects and recovery
 
-Projects use a native JSON format with extension `.slb` and version 2. Version 1 projects can be opened and are upgraded on the next save. Existing files are never overwritten without an explicit confirmation. Saving uses `QSaveFile` atomic replacement.
+Projects use a strict native JSON format with extension `.slb`, currently version 3. Version 1 and 2 projects are migrated in memory and upgraded on the next save. Existing files are never overwritten without explicit confirmation; saves use `QSaveFile` atomic replacement. Unknown top-level and per-pattern fields are retained on save.
 
-**Autosave** writes a recovery copy to the application's local data directory; on the next launch, a banner offers **Restore** or **Discard**. This is a manual recovery copy, not a periodic background autosave.
+**Autosave** writes a recovery copy to the application's local data directory; on the next launch, a banner offers **Restore** or **Discard**. Restored work is treated as unsaved and cannot overwrite an unrelated project through Ctrl+S. This is a manual recovery copy, not periodic background autosave.
 
-Unknown top-level JSON fields are retained on save, so a newer project does not silently lose data when opened by this version.
+Documented capacities: 32 channels, 32 patterns, 64 steps, 512 notes per pattern, 512 playlist clips, 32 mixer tracks, 40 undo states, 8 MB project files.
 
 ## Verification
 
-The automated suite covers project validation/migration/atomic writes, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend editing/save/load/export/recovery. Latest run: **24/24 passed**.
+The automated suite covers persistence and migration, strict validation, atomic saves, engine determinism/mute/solo/velocity/tempo/looping/pattern switching/song clips/pan/mixer, WAV validity and engine equivalence, and all backend editing/save/load/export/recovery operations. Latest run: **30 passed, 0 failed**.
 
-Real PipeWire playback was verified by recording the sink monitor while a project played: the stream reached `streaming`, and the recording contained non-silence. The configured stream latency is `1024/48000` (about 21.3 ms); this is not a measured end-to-end round-trip latency.
+Real PipeWire playback was verified after the model rewrite by recording the sink monitor while a v3 project played: mean −29.3 dB, max −4.0 dB. A real Wayland window was mapped and screenshotted, but pixel layout was not visually inspected by this agent. Configured stream latency is `1024/48000` (about 21.3 ms); this is not a measured end-to-end round-trip latency.
 
 Full details are in [STATUS](docs/STATUS.md).
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [ADR-001: native stack decision](docs/ADR-001-native-stack.md)
+- [FL 12.1 workflow parity checklist](docs/FL12_PARITY.md)
 - [Feature matrix and gaps](docs/FEATURES.md)
 - [Research sources and method](docs/RESEARCH.md)
 - [FLP format research plan](docs/FLP_RESEARCH.md)

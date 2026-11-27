@@ -12,6 +12,17 @@
 #include <sndfile.h>
 
 namespace {
+void addNote(Song &song, int channel, int start, int pitch) {
+    auto &notes = song.patterns[0];
+    auto &note = notes.notes[notes.noteCount++];
+    note.channel = channel;
+    note.start = start;
+    note.length = 1;
+    note.pitch = pitch;
+    note.velocity = 96;
+    note.probability = 100;
+}
+
 QByteArray readFile(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -24,16 +35,16 @@ void Tests::wavExportDeterministic() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
-    pattern.channels[1].on[4] = true;
-    pattern.tempo = 128;
+    Song song;
+    addNote(song, 0, 0, 36);
+    addNote(song, 1, 4, 38);
+    song.tempo = 128;
 
     QString error;
     const QString first = dir.filePath(QStringLiteral("first.wav"));
     const QString second = dir.filePath(QStringLiteral("second.wav"));
-    QVERIFY2(WavExporter::render(pattern, first, 1, false, &error), qPrintable(error));
-    QVERIFY2(WavExporter::render(pattern, second, 1, false, &error), qPrintable(error));
+    QVERIFY2(WavExporter::render(song, first, 1, false, &error), qPrintable(error));
+    QVERIFY2(WavExporter::render(song, second, 1, false, &error), qPrintable(error));
 
     const QByteArray a = readFile(first);
     const QByteArray b = readFile(second);
@@ -56,33 +67,33 @@ void Tests::wavExportOverwritePolicy() {
     QVERIFY(dir.isValid());
     const QString path = dir.filePath(QStringLiteral("bounce.wav"));
 
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
+    Song song;
+    addNote(song, 0, 0, 36);
 
     QString error;
-    QVERIFY2(WavExporter::render(pattern, path, 1, false, &error), qPrintable(error));
+    QVERIFY2(WavExporter::render(song, path, 1, false, &error), qPrintable(error));
     const QByteArray original = readFile(path);
     QVERIFY(!original.isEmpty());
 
-    QVERIFY(!WavExporter::render(pattern, path, 1, false, &error));
+    QVERIFY(!WavExporter::render(song, path, 1, false, &error));
     QVERIFY(!error.isEmpty());
     QCOMPARE(readFile(path), original);
 
-    QVERIFY2(WavExporter::render(pattern, path, 1, true, &error), qPrintable(error));
-    QCOMPARE(readFile(path), original); // Same render, same bytes.
+    QVERIFY2(WavExporter::render(song, path, 1, true, &error), qPrintable(error));
+    QCOMPARE(readFile(path), original);
 }
 
 void Tests::wavExportInvalidBars() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
-    Pattern pattern;
+    Song song;
     QString error;
-    QVERIFY(!WavExporter::render(pattern, dir.filePath(QStringLiteral("zero.wav")), 0, true, &error));
+    QVERIFY(!WavExporter::render(song, dir.filePath(QStringLiteral("zero.wav")), 0, true, &error));
     QVERIFY(!error.isEmpty());
-    QVERIFY(!WavExporter::render(pattern, dir.filePath(QStringLiteral("many.wav")), 17, true, &error));
+    QVERIFY(!WavExporter::render(song, dir.filePath(QStringLiteral("many.wav")), 17, true, &error));
     QVERIFY(!error.isEmpty());
-    QVERIFY(!WavExporter::render(pattern, QString(), 1, true, &error));
+    QVERIFY(!WavExporter::render(song, QString(), 1, true, &error));
     QVERIFY(!error.isEmpty());
     QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("zero.wav"))));
 }
@@ -92,21 +103,20 @@ void Tests::wavMatchesEngineRender() {
     QVERIFY(dir.isValid());
     const QString path = dir.filePath(QStringLiteral("bounce.wav"));
 
-    Pattern pattern;
-    pattern.channels[0].on[0] = true;
-    pattern.channels[1].on[4] = true;
-    pattern.channels[2].on[8] = true;
-    pattern.channels[3].on[12] = true;
-    pattern.tempo = 140;
+    Song song;
+    addNote(song, 0, 0, 36);
+    addNote(song, 1, 4, 38);
+    addNote(song, 2, 8, 42);
+    addNote(song, 3, 12, 60);
+    song.tempo = 140;
 
     constexpr int sampleRate = 48000;
     constexpr int bars = 1;
-    const double stepFrames = double(sampleRate) * 15.0 / double(pattern.tempo);
-    const int frames = int(std::lround(stepFrames * kStepsPerBar * bars));
+    const double stepFrames = double(sampleRate) * 15.0 / double(song.tempo);
+    const int frames = int(std::lround(stepFrames * song.patterns[0].stepsPerBar * bars));
 
-    // Render with the same offline Engine settings and chunk size as the exporter.
     Engine engine(sampleRate);
-    engine.applyPattern(pattern);
+    engine.applySong(song);
     engine.setPlaying(true);
     std::vector<float> expected(size_t(frames) * Engine::kOutputChannels, 0.0f);
     constexpr int chunkFrames = 4096;
@@ -116,7 +126,7 @@ void Tests::wavMatchesEngineRender() {
     }
 
     QString error;
-    QVERIFY2(WavExporter::render(pattern, path, bars, false, &error, sampleRate), qPrintable(error));
+    QVERIFY2(WavExporter::render(song, path, bars, false, &error, sampleRate), qPrintable(error));
 
     SF_INFO info{};
     SNDFILE *file = sf_open(qPrintable(path), SFM_READ, &info);
@@ -126,9 +136,6 @@ void Tests::wavMatchesEngineRender() {
     QCOMPARE(sf_readf_float(file, decoded.data(), frames), sf_count_t(frames));
     sf_close(file);
 
-    // PCM16 uses a 32767 full-scale multiplier, so a float sample can differ
-    // by up to roughly one quantization step (1/32768) after decoding. Allow
-    // a little more for rounding and clamping at full scale.
     constexpr float tolerance = 0.0001f;
     for (size_t i = 0; i < expected.size(); ++i) {
         if (std::fabs(decoded[i] - expected[i]) > tolerance) {
