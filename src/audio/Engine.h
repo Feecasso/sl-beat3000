@@ -41,6 +41,7 @@ private:
     std::atomic<int> tempo_{120};
     std::atomic<int> loopSteps_{kStepsPerBar};
     std::atomic<int> position_{0};
+    std::atomic<bool> rewind_{false};
 
     // Only accessed by whichever thread calls render(). Offline rendering uses
     // its own Engine instance, so this never needs synchronization.

@@ -252,6 +252,7 @@ bool AppBackend::save(const QUrl &url, bool allowOverwrite) {
     dirty_ = false;
     emit dirtyChanged();
     emit pathChanged();
+    clearRecovery();
     setStatus(QStringLiteral("Saved %1").arg(path));
     return true;
 }
@@ -287,6 +288,7 @@ bool AppBackend::load(const QUrl &url) {
     dirty_ = false;
     emit dirtyChanged();
     emit pathChanged();
+    clearRecovery();
     setStatus(version == 1 ? QStringLiteral("Loaded a version 1 project; saving will upgrade it.")
                            : QStringLiteral("Project loaded."));
     return true;
@@ -314,6 +316,15 @@ void AppBackend::checkRecovery() {
     QString error;
     if (file.open(QIODevice::ReadOnly) && Project::parse(file.readAll(), &error)) {
         recoveryAvailable_ = true;
+        emit recoveryChanged();
+    }
+}
+
+void AppBackend::clearRecovery() {
+    const QString path = recoveryPath();
+    if (!path.isEmpty()) QFile::remove(path);
+    if (recoveryAvailable_) {
+        recoveryAvailable_ = false;
         emit recoveryChanged();
     }
 }
@@ -352,10 +363,12 @@ bool AppBackend::restoreRecovery() {
     }
     applyPattern(*parsed);
     markDirty();
-    QFile::remove(path);
-    recoveryAvailable_ = false;
-    emit recoveryChanged();
-    setStatus(QStringLiteral("Recovered unsaved work."));
+    // Recovered work has no trustworthy destination path. Clearing it prevents
+    // a later Ctrl+S from overwriting whichever project happened to be open.
+    currentPath_ = QUrl();
+    emit pathChanged();
+    clearRecovery();
+    setStatus(QStringLiteral("Recovered unsaved work. Use Save As to choose a file."));
     return true;
 }
 

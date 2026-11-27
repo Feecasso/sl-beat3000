@@ -31,5 +31,7 @@ private slots:
     void backendSaveLoad();
     void backendExport();
     void backendAutosaveRecovery();
+    void backendRecoveryCannotOverwriteProject();
+    void backendSaveClearsRecovery();
     void backendRejectsMalformed();
 };

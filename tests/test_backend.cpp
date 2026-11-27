@@ -8,13 +8,16 @@
 #include <QtTest>
 
 namespace {
+QString autosavePath() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+           "/autosave.slb";
+}
+
 void isolateAudioAndStorage(const QTemporaryDir &dir) {
     qputenv("SLBEAT_NO_AUDIO", "1");
     qputenv("XDG_DATA_HOME", dir.path().toUtf8());
     QStandardPaths::setTestModeEnabled(true);
-    const QString autosave =
-        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/autosave.slb";
-    QFile::remove(autosave);
+    QFile::remove(autosavePath());
 }
 } // namespace
 
@@ -88,6 +91,37 @@ void Tests::backendAutosaveRecovery() {
     QCOMPARE(recovered.tempo(), 151);
     QVERIFY(recovered.dirty());
     QVERIFY(!recovered.hasRecovery());
+}
+
+void Tests::backendRecoveryCannotOverwriteProject() {
+    QTemporaryDir dir;
+    isolateAudioAndStorage(dir);
+    {
+        AppBackend worker;
+        worker.toggleStep(1, 9);
+        worker.autosaveNow();
+    }
+
+    AppBackend recovered;
+    QVERIFY(recovered.hasRecovery());
+    QVERIFY(recovered.restoreRecovery());
+    QVERIFY(recovered.stepOn(1, 9));
+    QVERIFY(recovered.dirty());
+    QVERIFY(recovered.projectPath().isEmpty());
+    QVERIFY(!recovered.saveCurrent()); // Must not overwrite an unrelated project.
+}
+
+void Tests::backendSaveClearsRecovery() {
+    QTemporaryDir dir;
+    isolateAudioAndStorage(dir);
+    AppBackend backend;
+    backend.autosaveNow();
+    QVERIFY(backend.hasRecovery());
+
+    const QUrl url = QUrl::fromLocalFile(dir.filePath("project.slb"));
+    QVERIFY(backend.save(url, false));
+    QVERIFY(!backend.hasRecovery());
+    QVERIFY(!QFile::exists(autosavePath()));
 }
 
 void Tests::backendRejectsMalformed() {

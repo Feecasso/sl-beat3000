@@ -42,15 +42,16 @@ void Engine::setSampleRate(int sampleRate) {
 }
 
 void Engine::setPlaying(bool playing) {
-    if (playing && !playing_.exchange(true, std::memory_order_relaxed)) {
-        phase_ = 0.0;
-    }
+    if (playing && !playing_.exchange(true, std::memory_order_relaxed))
+        rewind_.store(true, std::memory_order_relaxed);
     if (!playing) rewind();
 }
 
 void Engine::rewind() {
     position_.store(0, std::memory_order_relaxed);
-    phase_ = 0.0;
+    // phase_ is render-thread-owned; request the reset instead of writing it
+    // from the UI thread.
+    rewind_.store(true, std::memory_order_relaxed);
 }
 
 float Engine::noiseAt(int channel, int frame) {
@@ -113,6 +114,11 @@ void Engine::render(float *interleaved, int frames) {
     const double stepFrames = double(sampleRate) * 15.0 / double(bpm);
     const double increment = 1.0 / stepFrames;
     double phase = phase_;
+    if (rewind_.exchange(false, std::memory_order_relaxed)) {
+        phase = 0.0;
+        position = 0;
+        position_.store(0, std::memory_order_relaxed);
+    }
 
     for (int frame = 0; frame < frames; ++frame) {
         float left = 0.0f;

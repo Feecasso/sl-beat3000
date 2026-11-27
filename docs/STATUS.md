@@ -16,7 +16,7 @@ Updated 2026-11-27. This is the first usable beat-production milestone, not a fi
 | Check | Command | Result |
 |---|---|---|
 | Application build | `bin/build` | Succeeded; no compiler warnings. |
-| Automated tests | `bin/test` | **22 passed, 0 failed**. Covers persistence, migration, atomic save, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend operations. |
+| Automated tests | `bin/test` | **24 passed, 0 failed**. Covers persistence, migration, atomic save, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend operations. |
 | Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors. This checks startup, not visual layout. |
 | Real PipeWire playback | Launch app with a synthetic project, record sink monitor with `parec`, inspect with `ffmpeg`/`volumedetect` | Stream reached `streaming`. Recorded monitor contained non-silence: mean volume −20.0 dB, max volume 0.0 dB, 16 of 54 loud 100 ms windows. |
 | WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. |

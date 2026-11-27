@@ -92,6 +92,7 @@ private:
     void applyAudio();
     QString recoveryPath() const;
     void checkRecovery();
+    void clearRecovery();
 
     Pattern pattern_;
     Engine engine_;

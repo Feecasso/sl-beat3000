@@ -83,7 +83,7 @@ Unknown top-level JSON fields are retained on save, so a newer project does not 
 
 ## Verification
 
-The automated suite covers project validation/migration/atomic writes, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend editing/save/load/export/recovery. Latest run: **22/22 passed**.
+The automated suite covers project validation/migration/atomic writes, engine determinism/mute/solo/velocity/tempo/looping, WAV validity/overwrite policy/engine equivalence, and backend editing/save/load/export/recovery. Latest run: **24/24 passed**.
 
 Real PipeWire playback was verified by recording the sink monitor while a project played: the stream reached `streaming`, and the recording contained non-silence. The configured stream latency is `1024/48000` (about 21.3 ms); this is not a measured end-to-end round-trip latency.
 

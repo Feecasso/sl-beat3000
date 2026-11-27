@@ -8,7 +8,7 @@ No dates are promised. Each phase starts only when the previous phase's acceptan
 - Native PipeWire playback using the shared `Engine` renderer.
 - Deterministic 16-bit WAV export with explicit overwrite confirmation.
 - Strict `.slb` v2 JSON, v1 migration, atomic saves, unknown-field preservation, recovery copy.
-- Undo/redo, headless GUI smoke mode, CLI playback, 22 passing tests.
+- Undo/redo, headless GUI smoke mode, CLI playback, 24 passing tests.
 - Honest docs listing gaps and license provenance.
 
 ## M2 — Usability and reliability hardening (next)
