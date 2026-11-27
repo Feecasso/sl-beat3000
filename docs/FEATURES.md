@@ -7,6 +7,7 @@ This project is inspired by FL Studio 12's channel-rack workflow. The table desc
 | Area | What works |
 |---|---|
 | Channel rack | Four channels (Kick, Snare, Closed hat, Open hat), 16 steps in four-step groups |
+| Look and feel | Original FL-inspired dark, beveled channel-rack UI with LCD-style readouts and grouped step pads |
 | Step editing | Toggle steps; per-step velocity 1–127 via right-click or wheel |
 | Channel controls | Mute, solo, 0–1 gain slider |
 | Transport | Play/stop, restart, 40–240 BPM tempo, 1–4 bar loop, live playhead highlight |
@@ -23,7 +24,7 @@ This project is inspired by FL Studio 12's channel-rack workflow. The table desc
 
 | Area | Gap |
 |---|---|
-| FL Studio compatibility | No FLP import/export, no plugin bridge, no pattern conversion |
+| FL Studio compatibility | No FLP import/export, no plugin bridge, no pattern conversion; the UI is an original visual homage, not pixel-identical to FL Studio |
 | Arrangement | No playlist, no multiple patterns, no song sections, no clip automation |
 | Editing | No piano roll, no note input, no sample import, no time signature or swing |
 | Audio | No recording, monitoring, effect chains, sends, mixer buses, or metering beyond the playhead |
