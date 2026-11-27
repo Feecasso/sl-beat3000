@@ -26,6 +26,15 @@ build/sl-beat3000
 
 `bin/test` builds and runs the QtTest suite offscreen. `bin/build` only builds the application.
 
+### Install for this user
+
+```sh
+bin/build
+bin/install-user
+```
+
+This copies the binary to `~/.local/bin`, installs a `SL Beat3000` desktop entry, and places the original SVG/PNG launcher icon in `~/.local/share/icons/hicolor`. Search for **SL Beat3000** in the Omarchy launcher. It does not touch system directories or other users.
+
 For automated GUI checks where no audio device should be opened:
 
 ```sh

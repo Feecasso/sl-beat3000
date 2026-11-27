@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=SL Beat3000
+GenericName=Beat workstation
+Comment=Native Linux drum beat sequencer with PipeWire playback and WAV export
+Exec=sl-beat3000 %f
+Icon=sl-beat3000
+Terminal=false
+StartupNotify=true
+StartupWMClass=sl-beat3000
+Categories=AudioVideo;Audio;Music;Sequencer;
+Keywords=beat;drum;sequencer;daw;music;

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Install the built app, launcher, and icon into the current user's XDG dirs.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+if [ ! -x build/sl-beat3000 ]; then
+    echo "Run bin/build first." >&2
+    exit 1
+fi
+
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+
+install -Dm755 build/sl-beat3000 "$BIN_DIR/sl-beat3000"
+install -Dm644 assets/sl-beat3000.svg \
+    "$DATA_DIR/icons/hicolor/scalable/apps/sl-beat3000.svg"
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+sed "s|^Exec=.*|Exec=$BIN_DIR/sl-beat3000 %f|" assets/sl-beat3000.desktop > "$tmp"
+install -Dm644 "$tmp" "$DATA_DIR/applications/sl-beat3000.desktop"
+
+if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
+    if command -v magick >/dev/null 2>&1; then converter=magick; else converter=convert; fi
+    for size in 16 32 48 64 128 256; do
+        target_dir="$DATA_DIR/icons/hicolor/${size}x${size}/apps"
+        mkdir -p "$target_dir"
+        "$converter" -background none -density 512 assets/sl-beat3000.svg \
+            -resize "${size}x${size}" -strip "$target_dir/sl-beat3000.png"
+    done
+else
+    echo "ImageMagick not found; installed the scalable SVG icon only." >&2
+fi
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$DATA_DIR/applications" >/dev/null
+fi
+
+echo "Installed SL Beat3000:"
+echo "  binary:  $BIN_DIR/sl-beat3000"
+echo "  launcher:$DATA_DIR/applications/sl-beat3000.desktop"
+echo "  icon:    $DATA_DIR/icons/hicolor/scalable/apps/sl-beat3000.svg"

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>SL Beat3000</title>
+  <rect x="16" y="16" width="224" height="224" rx="44" fill="#15171c" stroke="#ffd60a" stroke-width="10"/>
+  <g fill="#343a45">
+    <rect x="52" y="64" width="32" height="32" rx="8"/>
+    <rect x="96" y="64" width="32" height="32" rx="8"/>
+    <rect x="140" y="64" width="32" height="32" rx="8"/>
+    <rect x="184" y="64" width="32" height="32" rx="8"/>
+    <rect x="52" y="108" width="32" height="32" rx="8"/>
+    <rect x="96" y="108" width="32" height="32" rx="8"/>
+    <rect x="140" y="108" width="32" height="32" rx="8"/>
+    <rect x="184" y="108" width="32" height="32" rx="8"/>
+    <rect x="52" y="152" width="32" height="32" rx="8"/>
+    <rect x="96" y="152" width="32" height="32" rx="8"/>
+    <rect x="140" y="152" width="32" height="32" rx="8"/>
+    <rect x="184" y="152" width="32" height="32" rx="8"/>
+    <rect x="52" y="196" width="32" height="32" rx="8"/>
+    <rect x="96" y="196" width="32" height="32" rx="8"/>
+    <rect x="140" y="196" width="32" height="32" rx="8"/>
+    <rect x="184" y="196" width="32" height="32" rx="8"/>
+  </g>
+  <g fill="#ffd60a">
+    <rect x="52" y="64" width="32" height="32" rx="8"/>
+    <rect x="140" y="108" width="32" height="32" rx="8"/>
+    <rect x="96" y="152" width="32" height="32" rx="8"/>
+    <rect x="184" y="196" width="32" height="32" rx="8"/>
+  </g>
+</svg>
