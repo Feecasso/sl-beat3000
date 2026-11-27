@@ -16,7 +16,7 @@ Keep the native C++20/Qt/PipeWire stack; see [ADR-001](ADR-001-native-stack.md).
 ## M2 — Native DAW core (complete)
 
 - Generalized `Song`: 32 channels, 32 patterns, 4–64 steps, notes, playlist clips, master/insert mixer.
-- Four switchable workspaces: Channel Rack, Piano Roll, Playlist, Mixer; FL-era-inspired original skin.
+- Four switchable workspaces: Channel Rack, Piano Roll, Playlist, Mixer; later refined with an original FL-12-style shell (custom menu strip, transport bar, filterable browser, timeline, vertical faders).
 - Eight deterministic synth voices, per-pattern swing, pan, note velocity/probability, Song/Pattern mode, live meters.
 - `.slb` v3 with v1/v2 migration, strict validation, unknown-field preservation, recovery safety fixes.
 - 30 passing tests; real PipeWire playback and real Wayland window verified; gap matrix published.

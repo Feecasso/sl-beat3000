@@ -11,10 +11,10 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 | Channel Rack `F6`, Piano Roll `F7`, Playlist `F5`, Mixer `F9` | yes | Single window with switchable workspaces, not detachable panes |
 | Plugin Picker `F8`, Settings `F10`, Song Info `F11` | no | No plugin host or settings dialog yet |
 | Movable, resizable, dockable, snapping panels | partial | One resizable window; no docking or detachment |
-| Menu bar FILE/EDIT/ADD/PATTERNS/VIEW/OPTIONS/TOOLS/HELP | no | Toolbar buttons and shortcuts instead |
+| Menu bar FILE/EDIT/ADD/PATTERNS/VIEW/OPTIONS/TOOLS/HELP | partial | Custom FILE/EDIT/PAT/VIEW/OPTIONS/TOOLS/HELP strip with working actions; no ADD menu or platform-native menu bar |
 | Play/stop/pause, record, rewind, fast-forward | partial | Play/stop/restart; no pause, record, or fast-forward |
 | Pattern/Song mode, metronome, precount, recording filter | partial | Pattern/Song mode; no metronome or precount |
-| Snap/quantize controls and pattern selector | partial | Pattern selector; fixed step grid, no snap menu |
+| Snap/quantize controls and pattern selector | partial | Pattern selector and step-resolution control; no snap menu, quantize command, or scale tools |
 | `Ctrl+Shift+H` reset arrangement | no | — |
 
 ## 2. Channel Rack and Step Sequencer
@@ -26,14 +26,14 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 | Toggle steps with left click, erase/mute with right click | yes | Left toggles; right cycles velocity; wheel adjusts velocity |
 | Steps and piano-roll notes are the same data | yes | A step is a one-step note at the channel's base pitch |
 | Per-channel swing | partial | Per-pattern swing, 0–60% |
-| Channel options, sample history, mixer-track assignment selector | partial | Instrument, pan, gain, mixer routing in backend; no channel settings dialog |
+| Channel options, sample history, mixer-track assignment selector | partial | Instrument selector, pan, gain, and mixer routing in backend; no channel settings dialog |
 | Large `+` add-channel button | yes | `+ CHANNEL` button, up to 32 channels |
 
 ## 3. Piano Roll
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Pitch vertical, time horizontal, zoom, snap, scale/key tools | partial | Fixed grid, 36 visible rows; no zoom/snap/scale tools |
+| Pitch vertical, time horizontal, zoom, snap, scale/key tools | partial | 36 visible rows, 18–40 px horizontal zoom, step-resolution control; no snap menu or scale/key tools |
 | Draw, paint, slice, delete, select tools | partial | Click draws/moves, right-click/Shift-click erases; no paint/slice/select tools |
 | Drag to resize notes | partial | Length set by API/tests; UI places two-step notes and can change pitch |
 | Ghost notes from other channels | yes | Brown ghost cells for other channels |
@@ -55,17 +55,17 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Master + insert tracks, faders, pan, meters, mute/solo | yes | Master + 4 default inserts, knobs, live meters, M/S |
+| Master + insert tracks, faders, pan, meters, mute/solo | yes | Master + 4 default inserts, vertical faders, pan knobs, live meters, M/S |
 | 103 inserts, six layouts, three docks, multi-fader adjust | partial | 32 tracks, one fixed layout, no docking or multi-select |
 | Per-track FX slots, sends, sidechains, PDC, grouping | model | Eight reserved FX slot IDs per track; no DSP, sends, sidechains, PDC, or grouping |
 | Hardware input/output and record arm | no | — |
-| Track naming/colorization | partial | Backend supports rename; UI shows default names and colors |
+| Track naming/colorization | yes | Double-click a strip name to rename; color stripes and master highlighting are drawn in QML |
 
 ## 6. Browser, plugins, settings
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Browser with project/files/plugins/favorites tabs | partial | Sidebar lists patterns and channels only |
+| Browser with project/files/plugins/favorites tabs | partial | Filterable sidebar lists patterns and channels; no file/plugin/favorites tabs |
 | Drag from OS/browser into project | no | — |
 | Plugin Manager scan/verify/classify/info tab | no | — |
 | Audio/MIDI/File/Project settings pages | no | Fixed 48 kHz PipeWire output; no settings dialog |

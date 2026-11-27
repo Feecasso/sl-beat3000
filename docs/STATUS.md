@@ -16,9 +16,10 @@ Updated 2026-11-27. This is a working native DAW core with usable automation cli
 |---|---|---|
 | Application build | `bin/build` | Succeeded; no compiler warnings. |
 | Automated tests | `bin/test` | **36 passed, 0 failed** (34 test slots plus init/cleanup). Covers v1/v2/v3/v4 persistence, strict validation, atomic save, note/pattern/song audio, mute/solo/velocity/tempo/loop/pan/mixer, automation interpolation and backend curve editing, WAV validity and engine equivalence, all backend edit/save/load/export/recovery operations, and QML automation-editor wiring. |
-| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors after the automation editor was added. |
-| QML editor wiring | `bin/test` → `Tests::qmlAutomationEditor` | Loaded `Main.qml` offscreen, switched to the Playlist workspace, selected an automation clip, and verified the editor becomes visible with a non-zero canvas. One benign Qt 6 property-cache warning about an inline component's `implicitWidth` remains; it did not affect loading or geometry. |
-| Real GUI window | Launch on Wayland with a v3/v4 project, inspect `hyprctl clients` | `SL Beat3000 — music workstation` mapped and visible. A `grim` screenshot was captured, but this agent cannot visually inspect images, so pixel layout is **not** verified by me. |
+| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors or warnings after the layout pass. |
+| QML editor wiring | `bin/test` → `Tests::qmlAutomationEditor` | Loaded `Main.qml` offscreen, switched to the Playlist workspace, selected an automation clip, and verified the editor becomes visible with a non-zero canvas. No QML warnings remain. |
+| Real GUI window | Launch on Wayland with a v3/v4 project, inspect `hyprctl clients` | `SL Beat3000 — open-source music workstation` mapped and visible. A `grim` screenshot was captured. |
+| FL-12-style layout pass | Wayland screenshot plus `tesseract` OCR of the mapped window | OCR confirmed the custom menu strip, transport/pattern row, F-key workspace tabs, Browser, Channel Rack, and status/hint bars in the rendered window. Pixel-level aesthetic review is still a manual user check. |
 | Real PipeWire playback after automation | Load a synthetic 120 BPM v4 project containing a pattern clip and a mixer-volume automation clip with `--play`, record the sink monitor with `parec`, analyze with `ffmpeg volumedetect` | Stream produced non-silence: mean volume −23.0 dB, max volume −0.4 dB. The recorder captured about 1.7 s of audio before stopping; this was sufficient for the level check. |
 | WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. Automation is included in both paths. |
 | User install / launcher | `bin/install-user` | Binary, desktop entry, and original icon installed under `~/.local`; the installed automation build passed the same offscreen smoke check (exit 124 from `timeout`, no QML errors). |
@@ -32,7 +33,7 @@ The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a 
 - No long-duration stress, glitch, CPU-load, or measured round-trip latency benchmark was run.
 - No recording, audio clips/samples, effects DSP, plugin hosting, MIDI, FLP support, or performance mode.
 - Automation supports only mixer volume/pan and channel gain/pan curves; no LFO/multiply modes, linked-control creation, or MIDI learn.
-- Piano roll has a fixed grid and lacks zoom, snap, selection, and note-resize UI; playlist lacks drag/drop and copy/paste.
+- Piano roll has horizontal zoom and a step-resolution control but lacks snap menu, selection, scale tools, and note-resize UI; playlist lacks drag/drop and copy/paste.
 - FX slots are reserved IDs in the project format only; they do not process audio.
 - Offscreen and window-mapping checks prove lifecycle and presence, not visual quality.
 

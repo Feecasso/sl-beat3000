@@ -6,7 +6,7 @@ The current milestone adds a general song model: global rack channels shared by 
 
 Automation clips can target mixer volume/pan or channel gain/pan. The Playlist has a PATTERN/AUTO placement switch, a target selector, and a graph editor where clicking adds points, dragging changes time and value, right-click deletes, and the wheel nudges the value.
 
-The interface uses an original classic FL-era skin: grey brushed panels, raised beveled buttons, knobs, LCD-style readouts, group-colored step pads, and yellow/green/red LEDs. It is a visual homage, not a copy.
+The interface is an original, clean-room FL-12-style workstation layout: custom FILE/EDIT/PAT/VIEW/OPTIONS/TOOLS/HELP menu strip, transport and pattern bar, four F-key workspaces, a filterable browser tree, compact Channel Rack and Piano Roll grids, a Playlist with timeline/clip tracks, and vertical mixer faders with live meters. All chrome is drawn from scratch; it is a workflow homage, not a copy.
 
 > This is not suitable for irreplaceable work. Back up your projects. See [STATUS](docs/STATUS.md), [FEATURES](docs/FEATURES.md), and [FL12_PARITY](docs/FL12_PARITY.md) for exactly what is and is not implemented.
 
