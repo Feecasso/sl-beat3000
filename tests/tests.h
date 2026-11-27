@@ -11,6 +11,8 @@ private slots:
     void projectMalformed();
     void projectAtomicSave();
     void projectOversize();
+    void projectAutomationRoundTrip();
+    void projectV3AutomationMigration();
 
     // Audio engine
     void engineDeterministicAndAudible();
@@ -22,6 +24,8 @@ private slots:
     void enginePatternSwitch();
     void engineSongModeClips();
     void engineMixerAndPan();
+    void engineAutomationChangesMixerVolume();
+    void engineAutomationChannelGain();
 
     // Offline export
     void wavExportDeterministic();
@@ -40,4 +44,8 @@ private slots:
     void backendPianoRollAndPatterns();
     void backendPlaylistAndSongMode();
     void backendMixerAndChannels();
+    void backendAutomationCurve();
+
+    // QML wiring
+    void qmlAutomationEditor();
 };

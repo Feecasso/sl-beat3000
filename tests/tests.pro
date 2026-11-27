@@ -1,4 +1,4 @@
-QT += core gui testlib
+QT += core gui qml quick quickcontrols2 testlib
 CONFIG += c++20 console testcase link_pkgconfig
 TARGET = beat-tests
 INCLUDEPATH += ../src ../src/core ../src/audio
@@ -10,6 +10,7 @@ SOURCES += \
     test_engine.cpp \
     test_export.cpp \
     test_backend.cpp \
+    test_qml.cpp \
     ../src/AppBackend.cpp \
     ../src/core/Pattern.cpp \
     ../src/core/Project.cpp \

@@ -109,7 +109,7 @@ void Tests::projectMalformed() {
         QByteArray("{broken"),
         QByteArray("[]"),
         QByteArray("{\"format\":\"other\",\"version\":3}"),
-        QByteArray("{\"format\":\"sl-beat3000\",\"version\":4}"),
+        QByteArray("{\"format\":\"sl-beat3000\",\"version\":5}"),
         QByteArray("{\"format\":\"sl-beat3000\",\"version\":3,\"tempo\":\"fast\"}"),
         QByteArray("{\"format\":\"sl-beat3000\",\"version\":3,\"tempo\":20}"),
         QByteArray("{\"format\":\"sl-beat3000\",\"version\":2,\"tempo\":120,\"channels\":[]}"),
@@ -152,4 +152,71 @@ void Tests::projectAtomicSave() {
 
 void Tests::projectOversize() {
     QVERIFY(!Project::parse(QByteArray(Project::kMaxFileBytes + 1, 'x'), nullptr).has_value());
+}
+
+void Tests::projectAutomationRoundTrip() {
+    Song song;
+    song.songMode = true;
+    addNote(song, 0, 0, 0, 36);
+    auto &clip = song.clips[song.clipCount++];
+    clip.track = 1;
+    clip.type = int(ClipType::Automation);
+    clip.startBar = 0;
+    clip.lengthBars = 2;
+    clip.color = 7;
+    clip.automationType = int(AutomationTarget::MixerVolume);
+    clip.automationIndex = 1;
+    clip.automationPointCount = 3;
+    clip.automationPoints[0] = {0, 0};
+    clip.automationPoints[1] = {8, 100};
+    clip.automationPoints[2] = {31, 50};
+
+    QString error;
+    const auto parsed = Project::parse(Project::serialize(song), &error);
+    QVERIFY2(parsed.has_value(), qPrintable(error));
+    QCOMPARE(*parsed, song);
+
+    const auto root = QJsonDocument::fromJson(Project::serialize(song)).object();
+    QCOMPARE(root.value("version").toInt(), Project::kCurrentVersion);
+    const auto points = root.value("playlist").toArray()[0].toObject()
+                            .value("automationPoints").toArray();
+    QCOMPARE(points.size(), 3);
+    QCOMPARE(points[1].toObject().value("value").toInt(), 100);
+}
+
+void Tests::projectV3AutomationMigration() {
+    Song song;
+    song.songMode = true;
+    auto &clip = song.clips[song.clipCount++];
+    clip.track = 1;
+    clip.type = int(ClipType::Automation);
+    clip.lengthBars = 1;
+    clip.automationType = int(AutomationTarget::ChannelGain);
+    clip.automationIndex = 2;
+    clip.automationPointCount = 2;
+    clip.automationPoints[0] = {0, 20};
+    clip.automationPoints[1] = {8, 90};
+
+    auto root = QJsonDocument::fromJson(Project::serialize(song)).object();
+    root.insert("version", 3);
+    auto clips = root.value("playlist").toArray();
+    auto oldClip = clips[0].toObject();
+    oldClip.remove("automationType");
+    oldClip.remove("automationIndex");
+    oldClip.remove("automationPoints");
+    clips[0] = oldClip;
+    root.insert("playlist", clips);
+
+    QString error;
+    int version = 0;
+    const auto parsed = Project::parse(QJsonDocument(root).toJson(), &error, &version);
+    QVERIFY2(parsed.has_value(), qPrintable(error));
+    QCOMPARE(version, 3);
+    QCOMPARE(parsed->clipCount, 1);
+    QCOMPARE(parsed->clips[0].type, int(ClipType::Automation));
+    QCOMPARE(parsed->clips[0].automationPointCount, 0);
+    QCOMPARE(parsed->clips[0].automationType, int(AutomationTarget::MixerVolume));
+
+    const auto upgraded = QJsonDocument::fromJson(Project::serialize(*parsed)).object();
+    QCOMPARE(upgraded.value("version").toInt(), Project::kCurrentVersion);
 }

@@ -142,6 +142,54 @@ void Engine::applySong(const Song &song) {
             }
         }
     }
+
+    int automationClips = 0;
+    for (int i = 0; i < kMaxAutomationClips; ++i) autoPointCount_[i].store(0);
+    for (int i = 0; i < std::min(song.clipCount, kMaxPlaylistClips); ++i) {
+        const auto &clip = song.clips[i];
+        if (clip.type != int(ClipType::Automation) || clip.mute ||
+            automationClips >= kMaxAutomationClips)
+            continue;
+        const int index = automationClips++;
+        autoType_[index].store(clampInt(clip.automationType, 0, 3),
+                               std::memory_order_relaxed);
+        autoIndex_[index].store(clip.automationIndex, std::memory_order_relaxed);
+        autoStart_[index].store(clip.startBar * kTimelineStepsPerBar,
+                                std::memory_order_relaxed);
+        autoLength_[index].store(clip.lengthBars * kTimelineStepsPerBar,
+                                 std::memory_order_relaxed);
+        for (int point = 0; point < std::min(clip.automationPointCount,
+                                             kMaxAutomationPoints); ++point) {
+            const int slot = index * kMaxAutomationPoints + point;
+            autoPointStep_[slot].store(clip.automationPoints[point].step,
+                                       std::memory_order_relaxed);
+            autoPointValue_[slot].store(clip.automationPoints[point].value,
+                                        std::memory_order_relaxed);
+        }
+        autoPointCount_[index].store(clip.automationPointCount,
+                                     std::memory_order_relaxed);
+    }
+    autoClipCount_.store(automationClips, std::memory_order_relaxed);
+}
+
+float Engine::automationValue(int clip, int stepWithin) const {
+    const int count = autoPointCount_[clip].load(std::memory_order_relaxed);
+    if (count <= 0) return -1.0f;
+    const int base = clip * kMaxAutomationPoints;
+    const auto valueAt = [this, base](int point) {
+        return float(autoPointValue_[base + point].load(std::memory_order_relaxed));
+    };
+    if (stepWithin <= autoPointStep_[base].load(std::memory_order_relaxed))
+        return valueAt(0);
+    for (int point = 0; point < count - 1; ++point) {
+        const int leftStep = autoPointStep_[base + point].load(std::memory_order_relaxed);
+        const int rightStep = autoPointStep_[base + point + 1].load(std::memory_order_relaxed);
+        if (stepWithin > rightStep) continue;
+        const float span = float(std::max(1, rightStep - leftStep));
+        const float mix = float(stepWithin - leftStep) / span;
+        return valueAt(point) * (1.0f - mix) + valueAt(point + 1) * mix;
+    }
+    return valueAt(count - 1);
 }
 
 void Engine::setSampleRate(int sampleRate) {
@@ -251,6 +299,7 @@ void Engine::render(float *interleaved, int frames) {
     bool anySolo = false;
     float channelGain[kMaxChannels]{};
     float channelPan[kMaxChannels]{};
+    bool channelAudible[kMaxChannels]{};
     int channelTrack[kMaxChannels]{};
     int instrument[kMaxChannels]{};
     for (int c = 0; c < kMaxChannels; ++c)
@@ -258,6 +307,7 @@ void Engine::render(float *interleaved, int frames) {
     for (int c = 0; c < kMaxChannels; ++c) {
         const bool audible = !mutes_[c].load(std::memory_order_relaxed) &&
                              (!anySolo || solos_[c].load(std::memory_order_relaxed));
+        channelAudible[c] = audible;
         channelGain[c] = audible ? gains_[c].load(std::memory_order_relaxed) : 0.0f;
         channelPan[c] = pans_[c].load(std::memory_order_relaxed);
         channelTrack[c] = clampInt(mixerTrack_[c].load(std::memory_order_relaxed),
@@ -280,6 +330,13 @@ void Engine::render(float *interleaved, int frames) {
         mixerPan[t] = mixerPans_[t].load(std::memory_order_relaxed);
     }
 
+    // Working copies refreshed at step boundaries from the base values above
+    // plus any active automation clips. Both arrays are render-thread-owned.
+    float workChannelGain[kMaxChannels]{};
+    float workChannelPan[kMaxChannels]{};
+    float workMixerVolume[kMaxMixerTracks]{};
+    float workMixerPan[kMaxMixerTracks]{};
+
     int position = position_.load(std::memory_order_relaxed);
     const double stepFrames = double(sampleRate) * 15.0 / double(bpm);
     const double increment = 1.0 / stepFrames;
@@ -290,10 +347,51 @@ void Engine::render(float *interleaved, int frames) {
         position_.store(0, std::memory_order_relaxed);
     }
 
+    int lastAutomationStep = -1;
     for (int frame = 0; frame < frames; ++frame) {
         float channelSample[kMaxChannels]{};
         if (playing) {
             const int timelineStep = position % loop;
+            if (timelineStep != lastAutomationStep) {
+                lastAutomationStep = timelineStep;
+                for (int c = 0; c < kMaxChannels; ++c) {
+                    workChannelGain[c] = channelGain[c];
+                    workChannelPan[c] = channelPan[c];
+                }
+                for (int t = 0; t < kMaxMixerTracks; ++t) {
+                    workMixerVolume[t] = mixerVolume[t];
+                    workMixerPan[t] = mixerPan[t];
+                }
+                const int automationClips = autoClipCount_.load(std::memory_order_relaxed);
+                for (int clip = 0; clip < automationClips; ++clip) {
+                    const int start = autoStart_[clip].load(std::memory_order_relaxed);
+                    const int length = autoLength_[clip].load(std::memory_order_relaxed);
+                    if (timelineStep < start || timelineStep >= start + length) continue;
+                    const float value = automationValue(clip, timelineStep - start);
+                    if (value < 0.0f) continue;
+                    const int target = autoIndex_[clip].load(std::memory_order_relaxed);
+                    switch (autoType_[clip].load(std::memory_order_relaxed)) {
+                    case int(AutomationTarget::MixerVolume):
+                        if (target >= 0 && target < mixerTracks)
+                            workMixerVolume[target] = mixerAudible[target]
+                                                          ? value / 100.0f * 1.5f : 0.0f;
+                        break;
+                    case int(AutomationTarget::MixerPan):
+                        if (target >= 0 && target < mixerTracks)
+                            workMixerPan[target] = value / 100.0f * 2.0f - 1.0f;
+                        break;
+                    case int(AutomationTarget::ChannelGain):
+                        if (target >= 0 && target < kMaxChannels)
+                            workChannelGain[target] = channelAudible[target]
+                                                          ? value / 100.0f : 0.0f;
+                        break;
+                    case int(AutomationTarget::ChannelPan):
+                        if (target >= 0 && target < kMaxChannels)
+                            workChannelPan[target] = value / 100.0f * 2.0f - 1.0f;
+                        break;
+                    }
+                }
+            }
             for (int slot = 0; slot < kMaxActivePatternsPerStep; ++slot) {
                 const int pattern = clipSlots_[timelineStep][slot].load(std::memory_order_relaxed);
                 if (pattern < 0 || pattern >= kMaxPatterns) continue;
@@ -320,7 +418,7 @@ void Engine::render(float *interleaved, int frames) {
                         const int channel = clampInt(
                             noteChannel_[index].load(std::memory_order_relaxed), 0,
                             kMaxChannels - 1);
-                        if (channelGain[channel] == 0.0f) continue;
+                        if (workChannelGain[channel] == 0.0f) continue;
                         const int pitch = notePitch_[index].load(std::memory_order_relaxed);
                         const int velocity = noteVelocity_[index].load(std::memory_order_relaxed);
                         const int lengthFrames = int(double(
@@ -335,10 +433,10 @@ void Engine::render(float *interleaved, int frames) {
         float trackL[kMaxMixerTracks]{};
         float trackR[kMaxMixerTracks]{};
         for (int c = 0; c < kMaxChannels; ++c) {
-            const float value = channelSample[c] * channelGain[c];
+            const float value = channelSample[c] * workChannelGain[c];
             if (value == 0.0f) continue;
             const int track = channelTrack[c];
-            const float pan = channelPan[c];
+            const float pan = workChannelPan[c];
             trackL[track] += value * (1.0f - pan * 0.5f);
             trackR[track] += value * (1.0f + pan * 0.5f);
         }
@@ -346,8 +444,8 @@ void Engine::render(float *interleaved, int frames) {
         float left = 0.0f;
         float right = 0.0f;
         for (int t = 1; t < mixerTracks; ++t) {
-            const float gain = mixerVolume[t];
-            const float pan = mixerPan[t];
+            const float gain = workMixerVolume[t];
+            const float pan = workMixerPan[t];
             const float l = trackL[t] * gain * (1.0f - pan * 0.5f);
             const float r = trackR[t] * gain * (1.0f + pan * 0.5f);
             left += l;
@@ -361,8 +459,8 @@ void Engine::render(float *interleaved, int frames) {
         }
         left += trackL[kMasterTrack];
         right += trackR[kMasterTrack];
-        left *= mixerVolume[kMasterTrack] * (1.0f - mixerPan[kMasterTrack] * 0.5f);
-        right *= mixerVolume[kMasterTrack] * (1.0f + mixerPan[kMasterTrack] * 0.5f);
+        left *= workMixerVolume[kMasterTrack] * (1.0f - workMixerPan[kMasterTrack] * 0.5f);
+        right *= workMixerVolume[kMasterTrack] * (1.0f + workMixerPan[kMasterTrack] * 0.5f);
         meterL_[kMasterTrack].store(clampFloat(std::fabs(left), 0.0f, 1.0f),
                                     std::memory_order_relaxed);
         meterR_[kMasterTrack].store(clampFloat(std::fabs(right), 0.0f, 1.0f),

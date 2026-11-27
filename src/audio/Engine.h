@@ -33,6 +33,7 @@ private:
     static float voice(int instrument, int pitch, int ageFrames, int velocity,
                        int lengthFrames, int sampleRate);
     static bool probabilityPasses(int pattern, int note, int step, int percent);
+    float automationValue(int clip, int stepWithin) const;
 
     std::atomic<bool> playing_{false};
     std::atomic<int> sampleRate_{48000};
@@ -73,6 +74,17 @@ private:
     std::array<std::atomic<bool>, kMaxMixerTracks> mixerSolos_{};
     std::array<std::atomic<float>, kMaxMixerTracks> meterL_{};
     std::array<std::atomic<float>, kMaxMixerTracks> meterR_{};
+
+    std::atomic<int> autoClipCount_{0};
+    std::array<std::atomic<int>, kMaxAutomationClips> autoType_{};
+    std::array<std::atomic<int>, kMaxAutomationClips> autoIndex_{};
+    std::array<std::atomic<int>, kMaxAutomationClips> autoStart_{};
+    std::array<std::atomic<int>, kMaxAutomationClips> autoLength_{};
+    std::array<std::atomic<int>, kMaxAutomationClips> autoPointCount_{};
+    std::array<std::atomic<int>, kMaxAutomationClips * kMaxAutomationPoints>
+        autoPointStep_{};
+    std::array<std::atomic<int>, kMaxAutomationClips * kMaxAutomationPoints>
+        autoPointValue_{};
 
     // Only accessed by whichever thread calls render(). Offline rendering uses
     // its own Engine instance, so this never needs synchronization.

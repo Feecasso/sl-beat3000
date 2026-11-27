@@ -106,7 +106,14 @@ QByteArray serialize(const Song &song) {
                            {"color", clip.color},
                            {"mute", clip.mute},
                            {"audioPath", clip.audioPath},
-                           {"automationTarget", clip.automationTarget}};
+                           {"automationTarget", clip.automationTarget},
+                           {"automationType", clip.automationType},
+                           {"automationIndex", clip.automationIndex}};
+        QJsonArray points;
+        for (int point = 0; point < clip.automationPointCount; ++point)
+            points.append(QJsonObject{{"step", clip.automationPoints[point].step},
+                                       {"value", int(clip.automationPoints[point].value)}});
+        object.insert("automationPoints", points);
         clips.append(object);
     }
 
@@ -415,6 +422,50 @@ std::optional<Song> parse(const QByteArray &bytes, QString *error, int *version)
             clip.mute = object.value("mute").toBool();
             clip.audioPath = object.value("audioPath").toString();
             clip.automationTarget = int(object.value("automationTarget").toDouble());
+            // v3 files have no automation curve; absent fields keep the safe
+            // defaults. Present fields are type-checked, then range-checked by
+            // validSong() together with the rest of the song.
+            if (object.contains("automationType")) {
+                if (!isInteger(object.value("automationType"))) {
+                    fail(error, QObject::tr("Automation target type must be an integer."));
+                    return std::nullopt;
+                }
+                clip.automationType = object.value("automationType").toInt();
+            }
+            if (object.contains("automationIndex")) {
+                if (!isInteger(object.value("automationIndex"))) {
+                    fail(error, QObject::tr("Automation target index must be an integer."));
+                    return std::nullopt;
+                }
+                clip.automationIndex = object.value("automationIndex").toInt();
+            }
+            if (object.contains("automationPoints")) {
+                const auto pointsValue = object.value("automationPoints");
+                if (!pointsValue.isArray()) {
+                    fail(error, QObject::tr("Automation points must be an array."));
+                    return std::nullopt;
+                }
+                const auto points = pointsValue.toArray();
+                if (points.size() > kMaxAutomationPoints) {
+                    fail(error, QObject::tr("Too many automation points."));
+                    return std::nullopt;
+                }
+                for (int point = 0; point < points.size(); ++point) {
+                    if (!points[point].isObject()) {
+                        fail(error, QObject::tr("Automation point %1 is invalid.").arg(point + 1));
+                        return std::nullopt;
+                    }
+                    const auto value = points[point].toObject();
+                    if (!isInteger(value.value("step")) || !isInteger(value.value("value")) ||
+                        value.value("value").toInt() < 0 || value.value("value").toInt() > 100) {
+                        fail(error, QObject::tr("Automation point %1 has invalid values.").arg(point + 1));
+                        return std::nullopt;
+                    }
+                    auto &stored = clip.automationPoints[clip.automationPointCount++];
+                    stored.step = value.value("step").toInt();
+                    stored.value = quint8(value.value("value").toInt());
+                }
+            }
         }
 
         for (int t = 0; t < result.mixerTrackCount; ++t) {

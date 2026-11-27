@@ -1,6 +1,6 @@
 # Current status and verification
 
-Updated 2026-11-27. This is a working native DAW core, **not** a finished professional DAW. The honest gap list is in [FEATURES.md](FEATURES.md) and [FL12_PARITY.md](FL12_PARITY.md).
+Updated 2026-11-27. This is a working native DAW core with usable automation clips, **not** a finished professional DAW. The honest gap list is in [FEATURES.md](FEATURES.md) and [FL12_PARITY.md](FL12_PARITY.md).
 
 ## Environment
 
@@ -15,12 +15,13 @@ Updated 2026-11-27. This is a working native DAW core, **not** a finished profes
 | Check | Command | Result |
 |---|---|---|
 | Application build | `bin/build` | Succeeded; no compiler warnings. |
-| Automated tests | `bin/test` | **30 passed, 0 failed** (28 test slots plus init/cleanup). Covers v1/v2/v3 persistence, strict validation, atomic save, note/pattern/song audio, mute/solo/velocity/tempo/loop/pan/mixer, WAV validity and engine equivalence, and all backend edit/save/load/export/recovery operations. |
-| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors after the four-workspace rewrite. |
-| Real GUI window | Launch on Wayland with a v3 project, inspect `hyprctl clients` | `SL Beat3000 — music workstation` mapped and visible. A `grim` screenshot was captured, but this agent cannot visually inspect images, so pixel layout is **not** verified by me. |
-| Real PipeWire playback after model rewrite | Load a synthetic 120 BPM v3 project with `--play`, record sink monitor with `parec`, analyze with `ffmpeg volumedetect` | Stream produced non-silence: mean volume −29.3 dB, max volume −4.0 dB over ~3 s. |
-| WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. |
-| User install / launcher | `bin/install-user` | Binary, desktop entry, and original icon installed under `~/.local`; the installed binary passed the same offscreen smoke check (exit 124 from `timeout`, no QML errors). |
+| Automated tests | `bin/test` | **36 passed, 0 failed** (34 test slots plus init/cleanup). Covers v1/v2/v3/v4 persistence, strict validation, atomic save, note/pattern/song audio, mute/solo/velocity/tempo/loop/pan/mixer, automation interpolation and backend curve editing, WAV validity and engine equivalence, all backend edit/save/load/export/recovery operations, and QML automation-editor wiring. |
+| Headless GUI lifecycle | `QT_QPA_PLATFORM=offscreen SLBEAT_NO_AUDIO=1 timeout 4 build/sl-beat3000` | Stayed alive for the full 4 s (exit 124 from `timeout`); no QML errors after the automation editor was added. |
+| QML editor wiring | `bin/test` → `Tests::qmlAutomationEditor` | Loaded `Main.qml` offscreen, switched to the Playlist workspace, selected an automation clip, and verified the editor becomes visible with a non-zero canvas. One benign Qt 6 property-cache warning about an inline component's `implicitWidth` remains; it did not affect loading or geometry. |
+| Real GUI window | Launch on Wayland with a v3/v4 project, inspect `hyprctl clients` | `SL Beat3000 — music workstation` mapped and visible. A `grim` screenshot was captured, but this agent cannot visually inspect images, so pixel layout is **not** verified by me. |
+| Real PipeWire playback after automation | Load a synthetic 120 BPM v4 project containing a pattern clip and a mixer-volume automation clip with `--play`, record the sink monitor with `parec`, analyze with `ffmpeg volumedetect` | Stream produced non-silence: mean volume −23.0 dB, max volume −0.4 dB. The recorder captured about 1.7 s of audio before stopping; this was sufficient for the level check. |
+| WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. Automation is included in both paths. |
+| User install / launcher | `bin/install-user` | Binary, desktop entry, and original icon installed under `~/.local`; the installed automation build passed the same offscreen smoke check (exit 124 from `timeout`, no QML errors). |
 
 The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a configuration value, **not** a measured end-to-end round-trip latency.
 
@@ -29,7 +30,8 @@ The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a 
 - Recovery is a manual **Autosave** button; there is no periodic background autosave.
 - Playback was verified with one PipeWire sink; device hot-swap and other audio servers were not tested.
 - No long-duration stress, glitch, CPU-load, or measured round-trip latency benchmark was run.
-- No recording, automation editor, audio clips/samples, effects DSP, plugin hosting, MIDI, FLP support, or performance mode.
+- No recording, audio clips/samples, effects DSP, plugin hosting, MIDI, FLP support, or performance mode.
+- Automation supports only mixer volume/pan and channel gain/pan curves; no LFO/multiply modes, linked-control creation, or MIDI learn.
 - Piano roll has a fixed grid and lacks zoom, snap, selection, and note-resize UI; playlist lacks drag/drop and copy/paste.
 - FX slots are reserved IDs in the project format only; they do not process audio.
 - Offscreen and window-mapping checks prove lifecycle and presence, not visual quality.
@@ -43,4 +45,4 @@ The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a 
 
 ## Definition of done for this milestone
 
-A user can create multi-pattern music with a channel rack and piano roll, place pattern clips in a Song-mode playlist, mix them through a master/insert mixer with live meters, hear it through native PipeWire, save/reopen it safely with v3 persistence and recovery, and export a deterministic WAV — with automated evidence for each claim above and explicit documentation of what is still missing.
+A user can create multi-pattern music with a channel rack and piano roll, place pattern and automation clips in a Song-mode playlist, draw and edit automation curves that affect the real renderer, mix through a master/insert mixer with live meters, hear it through native PipeWire, save/reopen it safely with v4 persistence and v1/v2/v3 migration, and export a deterministic WAV — with automated evidence for each claim above and explicit documentation of what is still missing.

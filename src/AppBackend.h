@@ -121,6 +121,18 @@ public:
     Q_INVOKABLE void setSwing(int value);
 
     Q_INVOKABLE bool addClip(int track, int pattern, int startBar, int lengthBars);
+    Q_INVOKABLE bool addAutomationClip(int track, int startBar, int lengthBars,
+                                       int targetType, int targetIndex);
+    Q_INVOKABLE int automationType(int index) const;
+    Q_INVOKABLE int automationIndex(int index) const;
+    Q_INVOKABLE int automationPointCount(int index) const;
+    Q_INVOKABLE int automationPointStep(int index, int point) const;
+    Q_INVOKABLE int automationPointValue(int index, int point) const;
+    Q_INVOKABLE bool addAutomationPoint(int index, int step, int value);
+    Q_INVOKABLE bool setAutomationPoint(int index, int point, int step, int value);
+    Q_INVOKABLE void setAutomationPointValue(int index, int step, int value);
+    Q_INVOKABLE void removeAutomationPoint(int index, int step);
+    Q_INVOKABLE bool setAutomationTarget(int index, int targetType, int targetIndex);
     Q_INVOKABLE void removeClip(int index);
     Q_INVOKABLE void resizeClip(int index, int lengthBars);
     Q_INVOKABLE void moveClip(int index, int track, int startBar);

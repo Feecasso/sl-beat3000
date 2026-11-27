@@ -21,11 +21,12 @@ Keep the native C++20/Qt/PipeWire stack; see [ADR-001](ADR-001-native-stack.md).
 - `.slb` v3 with v1/v2 migration, strict validation, unknown-field preservation, recovery safety fixes.
 - 30 passing tests; real PipeWire playback and real Wayland window verified; gap matrix published.
 
-## M3 — Recording, automation, and audio material (next)
+## M3 — Recording, automation, and audio material (in progress)
 
+- **Complete:** automation clips linked to mixer volume/pan and channel gain/pan, with step-boundary interpolation in the live renderer and offline export, a Playlist placement mode, target selector, graph editor, `.slb` v4 serialization, and v3 migration.
+- **Complete:** 36 passing tests include automation renderer, persistence/migration, backend curve editing, and QML editor wiring; real PipeWire playback was verified with a v4 automation project.
 - Audio recording from a selected hardware input into playlist audio clips, with monitor and latency handling.
 - MIDI note recording into the active pattern, plus metronome and precount.
-- Automation clips linked to channel/mixer parameters with a real automation renderer and tests.
 - Sample import with original time-stretch/pitch-shift code; audio clips playable in the Playlist.
 - Acceptance: every new path is covered by tests or documented manual verification; WAV export still matches live render; project version bumps include migration fixtures; no new proprietary assets.
 

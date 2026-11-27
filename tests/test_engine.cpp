@@ -38,6 +38,15 @@ float peak(const std::vector<float> &samples, int from = 0) {
     return result;
 }
 
+float peakRange(const std::vector<float> &samples, int from, int to) {
+    float result = 0.0f;
+    for (int i = from; i < to && i < int(samples.size() / Engine::kOutputChannels); ++i) {
+        result = std::max(result, std::fabs(samples[i * 2]));
+        result = std::max(result, std::fabs(samples[i * 2 + 1]));
+    }
+    return result;
+}
+
 int firstAttack(const std::vector<float> &samples, int from, float threshold = 0.03f) {
     for (int i = from; i < int(samples.size() / Engine::kOutputChannels); ++i) {
         if (std::fabs(samples[i * 2]) > threshold || std::fabs(samples[i * 2 + 1]) > threshold)
@@ -149,6 +158,60 @@ void Tests::engineSongModeClips() {
     QVERIFY(firstAttack(samples, 0, 0.05f) >= 0);
     const int secondBar = firstAttack(samples, 80000, 0.05f);
     QVERIFY(secondBar > 94000 && secondBar < 98000);
+}
+
+void Tests::engineAutomationChangesMixerVolume() {
+    Song song;
+    song.songMode = true;
+    song.tempo = 120;
+    for (int step = 0; step < 16; step += 4)
+        addNote(song, 0, 0, step, 36, 127);
+    auto &patternClip = song.clips[song.clipCount++];
+    patternClip.track = 1;
+    patternClip.pattern = 0;
+    patternClip.startBar = 0;
+    patternClip.lengthBars = 1;
+    auto &automation = song.clips[song.clipCount++];
+    automation.track = 1;
+    automation.type = int(ClipType::Automation);
+    automation.startBar = 0;
+    automation.lengthBars = 1;
+    automation.automationType = int(AutomationTarget::MixerVolume);
+    automation.automationIndex = 1;
+    automation.automationPointCount = 2;
+    automation.automationPoints[0] = {0, 0};
+    automation.automationPoints[1] = {4, 100};
+
+    const auto samples = renderPattern(song, 96000);
+    QVERIFY(peakRange(samples, 0, 6000) < 0.000001f);
+    QVERIFY(peakRange(samples, 6000, 96000) > 0.1f);
+}
+
+void Tests::engineAutomationChannelGain() {
+    Song song;
+    song.songMode = true;
+    song.tempo = 120;
+    for (int step = 0; step < 16; step += 4)
+        addNote(song, 0, 0, step, 36, 127);
+    auto &patternClip = song.clips[song.clipCount++];
+    patternClip.track = 1;
+    patternClip.pattern = 0;
+    patternClip.startBar = 0;
+    patternClip.lengthBars = 1;
+    auto &automation = song.clips[song.clipCount++];
+    automation.track = 1;
+    automation.type = int(ClipType::Automation);
+    automation.startBar = 0;
+    automation.lengthBars = 1;
+    automation.automationType = int(AutomationTarget::ChannelGain);
+    automation.automationIndex = 0;
+    automation.automationPointCount = 2;
+    automation.automationPoints[0] = {0, 0};
+    automation.automationPoints[1] = {4, 100};
+
+    const auto samples = renderPattern(song, 96000);
+    QVERIFY(peakRange(samples, 0, 6000) < 0.000001f);
+    QVERIFY(peakRange(samples, 6000, 96000) > 0.05f);
 }
 
 void Tests::engineMixerAndPan() {

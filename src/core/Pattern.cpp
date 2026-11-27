@@ -71,11 +71,22 @@ bool PatternState::operator==(const PatternState &other) const {
     return true;
 }
 
+bool AutomationPoint::operator==(const AutomationPoint &other) const {
+    return step == other.step && value == other.value;
+}
+
 bool PlaylistClip::operator==(const PlaylistClip &other) const {
-    return track == other.track && type == other.type && pattern == other.pattern &&
-           startBar == other.startBar && lengthBars == other.lengthBars &&
-           color == other.color && mute == other.mute &&
-           audioPath == other.audioPath && automationTarget == other.automationTarget;
+    if (track != other.track || type != other.type || pattern != other.pattern ||
+        startBar != other.startBar || lengthBars != other.lengthBars ||
+        color != other.color || mute != other.mute || audioPath != other.audioPath ||
+        automationTarget != other.automationTarget ||
+        automationType != other.automationType ||
+        automationIndex != other.automationIndex ||
+        automationPointCount != other.automationPointCount)
+        return false;
+    for (int i = 0; i < automationPointCount; ++i)
+        if (automationPoints[i] != other.automationPoints[i]) return false;
+    return true;
 }
 
 bool MixerTrack::operator==(const MixerTrack &other) const {
@@ -158,6 +169,27 @@ bool validSong(const Song &song, QString *error) {
         if (clip.type == int(ClipType::Pattern) &&
             (clip.pattern < 0 || clip.pattern >= song.patternCount))
             return fail(QObject::tr("Playlist clip references a missing pattern."));
+        if (clip.type == int(ClipType::Automation)) {
+            if (clip.automationType < int(AutomationTarget::MixerVolume) ||
+                clip.automationType > int(AutomationTarget::ChannelPan))
+                return fail(QObject::tr("Automation clip has an unknown target."));
+            const bool mixerTarget = clip.automationType <= int(AutomationTarget::MixerPan);
+            const int limit = mixerTarget ? song.mixerTrackCount : song.channelCount;
+            if (clip.automationIndex < 0 || clip.automationIndex >= limit)
+                return fail(QObject::tr("Automation clip target is out of range."));
+            if (clip.automationPointCount < 0 ||
+                clip.automationPointCount > kMaxAutomationPoints)
+                return fail(QObject::tr("Automation point count is out of range."));
+            const int lengthSteps = clip.lengthBars * kTimelineStepsPerBar;
+            int previousStep = -1;
+            for (int point = 0; point < clip.automationPointCount; ++point) {
+                const auto &value = clip.automationPoints[point];
+                if (value.step < 0 || value.step >= lengthSteps || value.step <= previousStep ||
+                    value.value > 100)
+                    return fail(QObject::tr("Automation points must be ordered and in range."));
+                previousStep = value.step;
+            }
+        }
     }
     for (int t = 0; t < song.mixerTrackCount; ++t) {
         const auto &track = song.mixer[t];

@@ -20,6 +20,9 @@ inline constexpr int kMaxActivePatternsPerStep = 4;
 inline constexpr int kMaxMixerTracks = 32;
 inline constexpr int kMaxFxSlots = 8;
 inline constexpr int kMasterTrack = 0;
+inline constexpr int kTimelineStepsPerBar = 16;
+inline constexpr int kMaxAutomationClips = 128;
+inline constexpr int kMaxAutomationPoints = 64;
 
 enum class InstrumentType : int {
     Kick = 0,
@@ -73,6 +76,21 @@ struct PatternState {
 
 enum class ClipType : int { Pattern = 0, Audio = 1, Automation = 2 };
 
+enum class AutomationTarget : int {
+    MixerVolume = 0,
+    MixerPan = 1,
+    ChannelGain = 2,
+    ChannelPan = 3
+};
+
+struct AutomationPoint {
+    int step = 0;  // Timeline steps from the clip start.
+    quint8 value = 50; // 0-100 percent of the target's range.
+
+    bool operator==(const AutomationPoint &other) const;
+    bool operator!=(const AutomationPoint &other) const { return !(*this == other); }
+};
+
 struct PlaylistClip {
     int track = 0;
     int type = int(ClipType::Pattern);
@@ -82,7 +100,14 @@ struct PlaylistClip {
     int color = 0;
     bool mute = false;
     QString audioPath;
-    int automationTarget = -1;
+    int automationTarget = -1; // Legacy field, retained for v3 migration.
+
+    // v4: automation clip target and curve. Values are stored per clip so
+    // playback can interpolate at step boundaries without allocations.
+    int automationType = int(AutomationTarget::MixerVolume);
+    int automationIndex = kMasterTrack;
+    int automationPointCount = 0;
+    std::array<AutomationPoint, kMaxAutomationPoints> automationPoints{};
 
     bool operator==(const PlaylistClip &other) const;
     bool operator!=(const PlaylistClip &other) const { return !(*this == other); }

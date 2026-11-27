@@ -199,3 +199,84 @@ void Tests::backendMixerAndChannels() {
     backend.setChannelMixerTrack(4, 2);
     QCOMPARE(backend.channelMixerTrack(4), 2);
 }
+
+void Tests::backendAutomationCurve() {
+    QTemporaryDir dir;
+    isolateAudioAndStorage(dir);
+    AppBackend backend;
+    backend.setMixerVolume(1, 0.6);
+
+    QVERIFY(backend.addAutomationClip(1, 0, 2, int(AutomationTarget::MixerVolume), 1));
+    QCOMPARE(backend.clipCount(), 1);
+    QCOMPARE(backend.clipType(0), int(ClipType::Automation));
+    QCOMPARE(backend.automationType(0), int(AutomationTarget::MixerVolume));
+    QCOMPARE(backend.automationIndex(0), 1);
+    QCOMPARE(backend.automationPointCount(0), 2);
+    QCOMPARE(backend.automationPointStep(0, 0), 0);
+    QCOMPARE(backend.automationPointStep(0, 1), 31);
+    QCOMPARE(backend.automationPointValue(0, 0), int(std::lround(0.6 / 1.5 * 100.0)));
+
+    QVERIFY(!backend.addAutomationPoint(0, 32, 90));
+    QVERIFY(!backend.addAutomationPoint(0, -1, 90));
+    QVERIFY(!backend.addAutomationPoint(0, 4, 101));
+    QVERIFY(backend.addAutomationPoint(0, 8, 90));
+    QCOMPARE(backend.automationPointCount(0), 3);
+    QCOMPARE(backend.automationPointStep(0, 1), 8);
+
+    QVERIFY(backend.addAutomationPoint(0, 4, 20));
+    QCOMPARE(backend.automationPointCount(0), 4);
+    QCOMPARE(backend.automationPointStep(0, 1), 4);
+    QCOMPARE(backend.automationPointStep(0, 2), 8);
+    QVERIFY(backend.addAutomationPoint(0, 4, 30));
+    QCOMPARE(backend.automationPointCount(0), 4);
+    QCOMPARE(backend.automationPointValue(0, 1), 30);
+
+    backend.setAutomationPointValue(0, 8, 200);
+    QCOMPARE(backend.automationPointValue(0, 2), 100);
+    backend.setAutomationPointValue(0, 8, 75);
+    QCOMPARE(backend.automationPointValue(0, 2), 75);
+
+    backend.removeAutomationPoint(0, 4);
+    QCOMPARE(backend.automationPointCount(0), 3);
+    QCOMPARE(backend.automationPointStep(0, 1), 8);
+
+    // Shrinking the clip drops points beyond the new length.
+    backend.resizeClip(0, 1);
+    QCOMPARE(backend.clipLengthBars(0), 1);
+    QCOMPARE(backend.automationPointCount(0), 2);
+    QCOMPARE(backend.automationPointStep(0, 1), 8);
+
+    const QUrl url = QUrl::fromLocalFile(dir.filePath("automation.slb"));
+    QVERIFY(backend.save(url, false));
+    AppBackend loaded;
+    QVERIFY(loaded.load(url));
+    QCOMPARE(loaded.clipCount(), 1);
+    QCOMPARE(loaded.automationType(0), int(AutomationTarget::MixerVolume));
+    QCOMPARE(loaded.automationIndex(0), 1);
+    QCOMPARE(loaded.automationPointCount(0), 2);
+    QCOMPARE(loaded.automationPointStep(0, 0), 0);
+    QCOMPARE(loaded.automationPointStep(0, 1), 8);
+    QCOMPARE(loaded.automationPointValue(0, 1), 75);
+
+    QVERIFY(!loaded.addAutomationClip(0, 0, 1, int(AutomationTarget::MixerVolume), 1));
+    QVERIFY(!loaded.addAutomationClip(1, 0, 1, 99, 0));
+    QVERIFY(!loaded.addAutomationClip(1, 0, 1, int(AutomationTarget::ChannelGain),
+                                    loaded.channelCount()));
+    QVERIFY(!loaded.addAutomationClip(1, 0, 1, int(AutomationTarget::MixerVolume), 1));
+
+    // Removing a channel retargets channel automation instead of leaving a
+    // dangling index in the saved project.
+    QVERIFY(loaded.addAutomationClip(2, 4, 1, int(AutomationTarget::ChannelGain), 3));
+    QCOMPARE(loaded.automationIndex(1), 3);
+    loaded.removeChannel(1);
+    QCOMPARE(loaded.automationIndex(1), 2);
+
+    QVERIFY(loaded.setAutomationPoint(0, 1, 6, 85));
+    QCOMPARE(loaded.automationPointStep(0, 1), 6);
+    QCOMPARE(loaded.automationPointValue(0, 1), 85);
+    QVERIFY(!loaded.setAutomationPoint(0, 1, 0, 85));
+    QVERIFY(!loaded.setAutomationPoint(0, 1, 16, 85));
+    QVERIFY(loaded.setAutomationTarget(0, int(AutomationTarget::ChannelPan), 2));
+    QCOMPARE(loaded.automationType(0), int(AutomationTarget::ChannelPan));
+    QCOMPARE(loaded.automationIndex(0), 2);
+}

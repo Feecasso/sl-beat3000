@@ -399,6 +399,16 @@ void AppBackend::removeChannel(int channel) {
     }
     for (int i = 0; i < song_.channelCount; ++i)
         song_.channels[i].mixerTrack = std::min(i + 1, song_.mixerTrackCount - 1);
+    for (int i = 0; i < song_.clipCount; ++i) {
+        auto &clip = song_.clips[i];
+        if (clip.type != int(ClipType::Automation) ||
+            clip.automationType < int(AutomationTarget::ChannelGain))
+            continue;
+        if (clip.automationIndex == channel)
+            clip.automationIndex = std::min(channel, song_.channelCount - 1);
+        else if (clip.automationIndex > channel)
+            --clip.automationIndex;
+    }
     applyAudio();
     markDirty();
     emit changed();
@@ -591,6 +601,204 @@ bool AppBackend::addClip(int track, int pattern, int startBar, int lengthBars) {
     return true;
 }
 
+bool AppBackend::addAutomationClip(int track, int startBar, int lengthBars,
+                                   int targetType, int targetIndex) {
+    if (track < 1 || track >= song_.mixerTrackCount || startBar < 0 ||
+        startBar >= 256 || lengthBars < 1 || startBar + lengthBars > 256 ||
+        song_.clipCount >= kMaxPlaylistClips)
+        return false;
+    if (targetType < int(AutomationTarget::MixerVolume) ||
+        targetType > int(AutomationTarget::ChannelPan))
+        return false;
+    const bool mixerTarget = targetType <= int(AutomationTarget::MixerPan);
+    const int limit = mixerTarget ? song_.mixerTrackCount : song_.channelCount;
+    if (targetIndex < 0 || targetIndex >= limit) return false;
+    int automationClips = 0;
+    for (int i = 0; i < song_.clipCount; ++i)
+        if (song_.clips[i].type == int(ClipType::Automation)) ++automationClips;
+    if (automationClips >= kMaxAutomationClips) return false;
+    for (int i = 0; i < song_.clipCount; ++i) {
+        const auto &clip = song_.clips[i];
+        if (clip.type == int(ClipType::Automation) && clip.track == track &&
+            clip.startBar == startBar && clip.automationType == targetType &&
+            clip.automationIndex == targetIndex)
+            return false;
+    }
+    pushUndo();
+    auto &clip = song_.clips[song_.clipCount++];
+    clip = PlaylistClip{};
+    clip.track = track;
+    clip.type = int(ClipType::Automation);
+    clip.startBar = startBar;
+    clip.lengthBars = std::min(lengthBars, 256 - startBar);
+    clip.color = 7;
+    clip.automationType = targetType;
+    clip.automationIndex = targetIndex;
+
+    // Start with a flat curve at the target's current value so a placed clip
+    // is immediately usable and does not silently jump to another setting.
+    double percent = 50.0;
+    switch (targetType) {
+    case int(AutomationTarget::MixerVolume):
+        percent = mixerVolume(targetIndex) / 1.5 * 100.0;
+        break;
+    case int(AutomationTarget::MixerPan):
+        percent = (mixerPan(targetIndex) + 1.0) * 50.0;
+        break;
+    case int(AutomationTarget::ChannelGain):
+        percent = channelGain(targetIndex) * 100.0;
+        break;
+    case int(AutomationTarget::ChannelPan):
+        percent = (channelPan(targetIndex) + 1.0) * 50.0;
+        break;
+    }
+    const quint8 flat = quint8(clampInt(int(std::lround(percent)), 0, 100));
+    clip.automationPointCount = 2;
+    clip.automationPoints[0] = {0, flat};
+    clip.automationPoints[1] = {clip.lengthBars * kTimelineStepsPerBar - 1, flat};
+
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+int AppBackend::automationType(int index) const {
+    return validClip(index) ? song_.clips[index].automationType : -1;
+}
+
+int AppBackend::automationIndex(int index) const {
+    return validClip(index) ? song_.clips[index].automationIndex : -1;
+}
+
+int AppBackend::automationPointCount(int index) const {
+    return validClip(index) ? song_.clips[index].automationPointCount : 0;
+}
+
+int AppBackend::automationPointStep(int index, int point) const {
+    if (!validClip(index) || point < 0 || point >= automationPointCount(index)) return -1;
+    return song_.clips[index].automationPoints[point].step;
+}
+
+int AppBackend::automationPointValue(int index, int point) const {
+    if (!validClip(index) || point < 0 || point >= automationPointCount(index)) return -1;
+    return song_.clips[index].automationPoints[point].value;
+}
+
+bool AppBackend::addAutomationPoint(int index, int step, int value) {
+    if (!validClip(index) || song_.clips[index].type != int(ClipType::Automation)) return false;
+    auto &clip = song_.clips[index];
+    if (step < 0 || step >= clip.lengthBars * kTimelineStepsPerBar ||
+        value < 0 || value > 100)
+        return false;
+    for (int point = 0; point < clip.automationPointCount; ++point) {
+        if (clip.automationPoints[point].step == step) {
+            setAutomationPointValue(index, step, value);
+            return true;
+        }
+    }
+    if (clip.automationPointCount >= kMaxAutomationPoints) return false;
+    pushUndo();
+    int insert = clip.automationPointCount;
+    for (int point = 0; point < clip.automationPointCount; ++point) {
+        if (clip.automationPoints[point].step > step) {
+            insert = point;
+            break;
+        }
+    }
+    for (int point = clip.automationPointCount; point > insert; --point)
+        clip.automationPoints[point] = clip.automationPoints[point - 1];
+    clip.automationPoints[insert].step = step;
+    clip.automationPoints[insert].value = quint8(value);
+    ++clip.automationPointCount;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+bool AppBackend::setAutomationPoint(int index, int point, int step, int value) {
+    if (!validClip(index) || song_.clips[index].type != int(ClipType::Automation))
+        return false;
+    auto &clip = song_.clips[index];
+    if (point < 0 || point >= clip.automationPointCount || step < 0 ||
+        step >= clip.lengthBars * kTimelineStepsPerBar || value < 0 || value > 100)
+        return false;
+    if (point > 0 && step <= clip.automationPoints[point - 1].step) return false;
+    if (point + 1 < clip.automationPointCount &&
+        step >= clip.automationPoints[point + 1].step)
+        return false;
+    auto &stored = clip.automationPoints[point];
+    if (stored.step == step && stored.value == quint8(value)) return true;
+    pushUndo();
+    stored.step = step;
+    stored.value = quint8(value);
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
+void AppBackend::setAutomationPointValue(int index, int step, int value) {
+    if (!validClip(index) || song_.clips[index].type != int(ClipType::Automation)) return;
+    auto &clip = song_.clips[index];
+    const int clamped = clampInt(value, 0, 100);
+    for (int point = 0; point < clip.automationPointCount; ++point) {
+        if (clip.automationPoints[point].step != step) continue;
+        if (clip.automationPoints[point].value == clamped) return;
+        pushUndo();
+        clip.automationPoints[point].value = quint8(clamped);
+        applyAudio();
+        markDirty();
+        emit changed();
+        return;
+    }
+}
+
+void AppBackend::removeAutomationPoint(int index, int step) {
+    if (!validClip(index) || song_.clips[index].type != int(ClipType::Automation)) return;
+    auto &clip = song_.clips[index];
+    for (int point = 0; point < clip.automationPointCount; ++point) {
+        if (clip.automationPoints[point].step != step) continue;
+        pushUndo();
+        for (int i = point + 1; i < clip.automationPointCount; ++i)
+            clip.automationPoints[i - 1] = clip.automationPoints[i];
+        --clip.automationPointCount;
+        applyAudio();
+        markDirty();
+        emit changed();
+        return;
+    }
+}
+
+bool AppBackend::setAutomationTarget(int index, int targetType, int targetIndex) {
+    if (!validClip(index) ||
+        song_.clips[index].type != int(ClipType::Automation) ||
+        targetType < int(AutomationTarget::MixerVolume) ||
+        targetType > int(AutomationTarget::ChannelPan))
+        return false;
+    const bool mixerTarget = targetType <= int(AutomationTarget::MixerPan);
+    const int limit = mixerTarget ? song_.mixerTrackCount : song_.channelCount;
+    if (targetIndex < 0 || targetIndex >= limit) return false;
+    auto &clip = song_.clips[index];
+    if (clip.automationType == targetType && clip.automationIndex == targetIndex)
+        return true;
+    for (int i = 0; i < song_.clipCount; ++i) {
+        const auto &other = song_.clips[i];
+        if (i != index && other.type == int(ClipType::Automation) &&
+            other.track == clip.track && other.startBar == clip.startBar &&
+            other.automationType == targetType && other.automationIndex == targetIndex)
+            return false;
+    }
+    pushUndo();
+    clip.automationType = targetType;
+    clip.automationIndex = targetIndex;
+    applyAudio();
+    markDirty();
+    emit changed();
+    return true;
+}
+
 void AppBackend::removeClip(int index) {
     if (!validClip(index)) return;
     pushUndo();
@@ -610,6 +818,15 @@ void AppBackend::resizeClip(int index, int lengthBars) {
     if (clip.lengthBars == clamped) return;
     pushUndo();
     clip.lengthBars = clamped;
+    if (clip.type == int(ClipType::Automation)) {
+        const int maxStep = clamped * kTimelineStepsPerBar - 1;
+        int kept = 0;
+        for (int point = 0; point < clip.automationPointCount; ++point) {
+            if (clip.automationPoints[point].step > maxStep) continue;
+            clip.automationPoints[kept++] = clip.automationPoints[point];
+        }
+        clip.automationPointCount = kept;
+    }
     applyAudio();
     markDirty();
     emit changed();

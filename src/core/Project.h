@@ -8,7 +8,7 @@
 
 namespace Project {
 inline constexpr int kMaxFileBytes = 8 * 1024 * 1024;
-inline constexpr int kCurrentVersion = 3;
+inline constexpr int kCurrentVersion = 4;
 
 QByteArray serialize(const Song &song);
 // Returns std::nullopt and fills error for any malformed or unsupported file.

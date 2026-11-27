@@ -44,7 +44,7 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Universal clip tracks holding pattern, audio, automation clips | partial | Pattern clips editable; audio/automation types exist in model only |
+| Universal clip tracks holding pattern, audio, automation clips | partial | Pattern and automation clips are editable; audio clips are serialization-only |
 | Clips behave like notes: place, move, resize, copy, color, group | partial | Place, extend, resize, mute, remove, color by pattern; no drag/copy/group |
 | Playlist tracks are independent of mixer routing | partial | Clips live on insert tracks; they do not redefine channel routing |
 | Track mode with automatic channel/playlist/mixer grouping | no | — |
@@ -74,7 +74,7 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Native project save/archive | yes | Strict `.slb` v3 JSON with atomic writes and v1/v2 migration |
+| Native project save/archive | yes | Strict `.slb` v4 JSON with atomic writes and v1/v2/v3 migration |
 | WAV/MP3/OGG/MIDI export | partial | Deterministic 48 kHz PCM16 WAV only |
 | FLAC import | no | — |
 | Non-real-time render with explicit overwrite policy | yes | Rendered by the same `Engine`; confirm before overwrite |
@@ -90,7 +90,7 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 
 | FL 12.1 behavior | Status here | Notes |
 |---|---|---|
-| Automation clips linked to controls, LFO/multiply modes | model | Automation clip type is serializable; no editor, targets, or automation renderer |
+| Automation clips linked to controls, LFO/multiply modes | partial | Real interpolated clips for mixer volume/pan and channel gain/pan, with graph editor and offline/live parity; no LFO or multiply modes |
 | Right-click a control to create a clip / Last tweaked | no | — |
 
 ## 10. Performance Mode
@@ -103,8 +103,8 @@ Status values: **yes** = usable native equivalent, **partial** = some of the beh
 ## Priority order for the next milestones
 
 1. Recording (audio and MIDI) plus metronome/precount and recording filter.
-2. Automation clips with a real renderer, linked to mixer/channel parameters.
-3. Sample import with clean-room time stretch/pitch shift and audio clips in the Playlist.
+2. Sample import with clean-room time stretch/pitch shift and audio clips in the Playlist.
+3. Automation depth: LFO/multiply modes, create-from-control, and more target parameters.
 4. Native effects (EQ, filters, delay, reverb, compression) with PDC, then LV2 hosting after license/tool approval.
 5. Settings dialog, browser improvements, plugin manager, and performance mode.
 6. FLP importer only as a research-gated, read-only feature with user-owned fixtures.
