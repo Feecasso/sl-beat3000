@@ -4,7 +4,7 @@ SL Beat3000 is an early, genuinely native Linux beat workstation. It is inspired
 
 The first milestone is deliberately narrow: a four-channel, sixteen-step drum machine with reliable PipeWire playback, deterministic 16-bit WAV export, a strict native project format, undo/redo, and an automated test suite.
 
-The interface uses an original FL-inspired dark channel-rack skin: beveled buttons, LCD-style tempo/loop readouts, a grouped 16-step grid, and lime/amber LEDs. It is a visual homage only; no FL Studio artwork, fonts, branding, or code is included.
+The interface uses an original, classic FL-era channel-rack skin: grey brushed panels, raised beveled buttons, gain knobs, inset LCD-style tempo/loop readouts, a grouped 16-step grid, and yellow/green/red LEDs. It is a visual homage — an "older twin brother", not a copy — with no FL Studio artwork, fonts, branding, or code included.
 
 > This is not suitable for irreplaceable work. Back up your projects. See [STATUS](docs/STATUS.md) and [FEATURES](docs/FEATURES.md) for exactly what is and is not implemented.
 

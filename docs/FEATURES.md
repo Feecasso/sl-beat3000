@@ -7,7 +7,7 @@ This project is inspired by FL Studio 12's channel-rack workflow. The table desc
 | Area | What works |
 |---|---|
 | Channel rack | Four channels (Kick, Snare, Closed hat, Open hat), 16 steps in four-step groups |
-| Look and feel | Original FL-inspired dark, beveled channel-rack UI with LCD-style readouts and grouped step pads |
+| Look and feel | Original classic FL-era grey/beveled channel-rack UI with gain knobs, LCD-style readouts, and grouped step pads |
 | Step editing | Toggle steps; per-step velocity 1–127 via right-click or wheel |
 | Channel controls | Mute, solo, 0–1 gain slider |
 | Transport | Play/stop, restart, 40–240 BPM tempo, 1–4 bar loop, live playhead highlight |

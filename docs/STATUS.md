@@ -21,7 +21,7 @@ Updated 2026-11-27. This is the first usable beat-production milestone, not a fi
 | Real PipeWire playback | Launch app with a synthetic project, record sink monitor with `parec`, inspect with `ffmpeg`/`volumedetect` | Stream reached `streaming`. Recorded monitor contained non-silence: mean volume −20.0 dB, max volume 0.0 dB, 16 of 54 loud 100 ms windows. |
 | WAV export | Automated tests | Byte-identical repeated renders; valid 48 kHz stereo PCM16 header; decoded samples match direct `Engine::render()` within quantization tolerance. |
 | User install / launcher | `bin/install-user` | Binary installed to `~/.local/bin`, validated desktop entry installed to `~/.local/share/applications`, original SVG/PNG icon installed under `~/.local/share/icons/hicolor`. Installed binary passed the same offscreen smoke check. |
-| FL-inspired UI skin | Headless QML component load | Redesigned channel rack, transport, LCD-style readouts, and step pads load without QML errors in the offscreen smoke test. Visual appearance was not pixel-compared to FL Studio. |
+| Classic FL-era UI skin | Headless QML component load | Grey beveled channel rack, gain knobs, transport buttons, LCD-style readouts, and step pads load without QML errors in the offscreen smoke test. Visual appearance was not pixel-compared to FL Studio. |
 
 The configured PipeWire node latency is `1024/48000` (about 21.3 ms). This is a configuration value, **not** a measured end-to-end round-trip latency.
 

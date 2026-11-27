@@ -5,20 +5,21 @@ import QtQuick.Dialogs
 
 ApplicationWindow {
     id: root
-    width: 1180; height: 720; minimumWidth: 1000; minimumHeight: 660
+    width: 1180; height: 720; minimumWidth: 1040; minimumHeight: 660
     visible: true
     title: "SL Beat3000 — beat workstation"
-    color: "#0f1012"
+    color: "#303032"
 
-    // FL-inspired original skin: dark brushed panels, lime LEDs, amber steps.
-    // No FL Studio code, artwork, fonts, or branding is used.
-    readonly property color lime: "#a8f043"
-    readonly property color amber: "#ffc938"
-    readonly property color ink: "#0f1012"
-    readonly property color panel: "#23262c"
-    readonly property color panelDark: "#181a1f"
-    readonly property color line: "#3b414b"
-    readonly property color muted: "#8b939e"
+    // Classic FL-era visual language, drawn from scratch: grey brushed panels,
+    // raised bevels, yellow step LEDs, green transport, inset LCD readouts.
+    // This is an original homage, not FL Studio artwork or branding.
+    readonly property color yellow: "#ffcc33"
+    readonly property color green: "#7bd34b"
+    readonly property color red: "#d85d43"
+    readonly property color ink: "#161718"
+    readonly property color muted: "#a8a8a8"
+    readonly property color lineDark: "#1e1f21"
+    readonly property color lineLight: "#757575"
 
     property int revision: 0
     property url pendingSave: ""
@@ -30,41 +31,47 @@ ApplicationWindow {
         id: button
         property string label: ""
         property bool active: false
-        property bool warm: false
+        property string tone: "neutral"
         signal clicked()
-        implicitWidth: 84
+        implicitWidth: 82
         implicitHeight: 34
+
+        property color topColor: button.tone === "green" ? (button.active ? "#b6f07c" : "#5f6a5f")
+                               : button.tone === "yellow" ? (button.active ? "#ffe494" : "#6d654f")
+                               : button.tone === "red" ? (button.active ? "#f08a72" : "#6b514a")
+                               : (button.active ? "#d8d8d8" : "#585858")
+        property color bottomColor: button.tone === "green" ? (button.active ? "#4e9f2c" : "#283328")
+                                  : button.tone === "yellow" ? (button.active ? "#c78916" : "#363227")
+                                  : button.tone === "red" ? (button.active ? "#a63a26" : "#352724")
+                                  : (button.active ? "#8d8d8d" : "#303030")
 
         Rectangle {
             anchors.fill: parent
-            radius: 4
+            radius: 3
             border.width: 1
-            border.color: button.active ? "#d8ff9b" : (button.warm ? "#a86a24" : "#4c535e")
+            border.color: root.lineDark
             gradient: Gradient {
-                GradientStop {
-                    position: 0
-                    color: button.active ? (button.warm ? "#ffb64a" : "#c8ff74") : "#343a43"
-                }
-                GradientStop {
-                    position: 1
-                    color: button.active ? (button.warm ? "#d98428" : "#79c427") : "#20242a"
-                }
+                GradientStop { position: 0; color: button.topColor }
+                GradientStop { position: 1; color: button.bottomColor }
             }
         }
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            anchors.topMargin: 1
             height: 1
-            color: button.active ? "#e8ffc4" : "#555c67"
-            opacity: 0.8
+            color: "#ffffff"
+            opacity: button.active ? 0.45 : 0.22
         }
         Label {
             anchors.centerIn: parent
             text: button.label
             font.pixelSize: 12
             font.bold: true
-            color: button.active ? "#101410" : "#d8dde4"
+            color: button.active ? root.ink : "#e6e6e6"
         }
         MouseArea {
             anchors.fill: parent
@@ -72,44 +79,55 @@ ApplicationWindow {
         }
     }
 
-    component LedDisplay: Rectangle {
-        id: display
-        property string value: ""
-        property string unit: ""
-        property int boxWidth: 84
-        implicitWidth: boxWidth
-        implicitHeight: 34
-        radius: 3
-        color: "#080a0b"
-        border.color: "#3f474f"
-        border.width: 1
+    component GainKnob: Item {
+        id: knob
+        property real value: 0.85
+        signal changed(real newValue)
+        implicitWidth: 44
+        implicitHeight: 44
 
-        RowLayout {
+        property real angle: -135 + knob.value * 270
+        property real radians: (knob.angle - 90) * Math.PI / 180
+
+        Rectangle {
             anchors.centerIn: parent
-            spacing: 4
-            Label {
-                text: display.value
-                color: root.lime
-                font.family: "monospace"
-                font.pixelSize: 16
-                font.bold: true
-            }
-            Label {
-                text: display.unit
-                color: "#6f8b4c"
-                font.family: "monospace"
-                font.pixelSize: 9
+            width: 36; height: 36; radius: 18
+            border.width: 1
+            border.color: root.lineDark
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#6b6b6b" }
+                GradientStop { position: 1; color: "#2e2e2e" }
             }
         }
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: 2
-            radius: 2
-            color: "transparent"
-            border.color: "#ffffff"
-            border.width: 1
-            opacity: 0.05
+            x: parent.width / 2 + Math.cos(knob.radians) * 11 - 2
+            y: parent.height / 2 + Math.sin(knob.radians) * 11 - 2
+            width: 4; height: 4; radius: 2
+            color: knob.value > 0.01 ? root.yellow : "#9a9a9a"
         }
+        MouseArea {
+            id: knobArea
+            anchors.fill: parent
+            hoverEnabled: true
+            property real startY: 0
+            property real startValue: 0
+            onPressed: {
+                startY = mouseY
+                startValue = knob.value
+                mouse.accepted = true
+            }
+            onPositionChanged: {
+                if (!pressed) return
+                const next = Math.max(0.0, Math.min(1.0, startValue + (startY - mouseY) / 140.0))
+                if (Math.abs(next - knob.value) > 0.001) knob.changed(next)
+            }
+            onWheel: {
+                const next = Math.max(0.0, Math.min(1.0, knob.value + (wheel.angleDelta.y > 0 ? 0.05 : -0.05)))
+                knob.changed(next)
+            }
+        }
+        ToolTip.visible: knobArea.hovered
+        ToolTip.text: qsTr("Channel gain %1%").arg(Math.round(knob.value * 100))
     }
 
     onClosing: function(close) {
@@ -129,101 +147,126 @@ ApplicationWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: 12
+        spacing: 8
 
-        // Title / status strip.
+        // Title bar with a small logo tile and classic bracketed labels.
         Rectangle {
             Layout.fillWidth: true
-            height: 48
-            radius: 5
-            color: root.panelDark
-            border.color: root.line
+            height: 46
+            radius: 3
             border.width: 1
+            border.color: root.lineDark
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#4c4c4c" }
+                GradientStop { position: 1; color: "#2c2c2c" }
+            }
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 10
-                Rectangle { width: 6; height: 26; radius: 3; color: root.lime }
-                Label {
-                    text: "SL BEAT3000"
-                    font.pixelSize: 20
-                    font.bold: true
-                    font.letterSpacing: 2
-                    color: root.lime
-                }
+                anchors.margins: 7
+                spacing: 8
                 Rectangle {
-                    width: 78; height: 22; radius: 3
-                    color: "#2c3138"; border.color: root.line; border.width: 1
+                    width: 30; height: 30; radius: 3
+                    color: root.yellow
+                    border.color: root.lineDark
                     Label {
                         anchors.centerIn: parent
-                        text: "CH RACK"
-                        font.pixelSize: 10
+                        text: "B3"
+                        font.pixelSize: 13
                         font.bold: true
-                        color: "#c9d0d8"
+                        color: root.ink
                     }
                 }
                 Label {
-                    text: backend.dirty ? qsTr("UNSAVED") : qsTr("SAVED")
+                    text: "SL BEAT3000"
+                    font.pixelSize: 17
+                    font.bold: true
+                    font.letterSpacing: 1.5
+                    color: "#f0f0f0"
+                }
+                Rectangle {
+                    width: 74; height: 20; radius: 2
+                    color: "#232323"
+                    border.color: root.lineLight
+                    border.width: 1
+                    Label {
+                        anchors.centerIn: parent
+                        text: "PATTERN"
+                        font.pixelSize: 9
+                        font.bold: true
+                        color: root.yellow
+                    }
+                }
+                Label {
+                    text: backend.dirty ? "[ UNSAVED ]" : "[ SAVED ]"
                     font.pixelSize: 10
                     font.bold: true
-                    color: backend.dirty ? "#ff9c6e" : root.lime
+                    color: backend.dirty ? "#ff9d7c" : root.green
                 }
                 Item { Layout.fillWidth: true }
                 Label {
                     text: backend.projectPath ? backend.projectPath : qsTr("New project")
-                    color: root.muted
+                    color: "#bdbdbd"
                     font.pixelSize: 11
                     elide: Text.ElideLeft
-                    Layout.maximumWidth: 330
+                    Layout.maximumWidth: 340
                 }
             }
         }
 
-        // Transport bar.
+        // Transport: chunky raised buttons and inset LCD counters.
         Rectangle {
             Layout.fillWidth: true
-            height: 62
-            radius: 5
-            color: root.panel
-            border.color: root.line
+            height: 64
+            radius: 3
             border.width: 1
+            border.color: root.lineDark
             gradient: Gradient {
-                GradientStop { position: 0; color: "#2b3037" }
-                GradientStop { position: 1; color: "#1d2025" }
+                GradientStop { position: 0; color: "#555555" }
+                GradientStop { position: 1; color: "#333333" }
             }
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 10
-                spacing: 8
+                anchors.margins: 9
+                spacing: 7
 
                 RackButton {
-                    label: backend.playing ? qsTr("STOP") : qsTr("PLAY")
+                    label: backend.playing ? "■ STOP" : "▶ PLAY"
+                    tone: "green"
                     active: backend.playing
+                    implicitWidth: 92
                     onClicked: backend.togglePlayback()
                 }
                 RackButton {
-                    label: qsTr("RESTART")
+                    label: "↺ RESTART"
+                    tone: "yellow"
+                    implicitWidth: 98
                     onClicked: { backend.stop(); backend.togglePlayback() }
                 }
-                Rectangle { width: 1; height: 34; color: root.line }
+                RackButton {
+                    label: "■"
+                    tone: "red"
+                    implicitWidth: 38
+                    onClicked: backend.stop()
+                }
+                Rectangle { width: 1; height: 38; color: root.lineDark }
 
-                Label { text: qsTr("TEMPO"); color: root.muted; font.pixelSize: 10; font.bold: true }
+                Label { text: "TEMPO"; color: "#d2d2d2"; font.pixelSize: 10; font.bold: true }
                 SpinBox {
                     from: 40; to: 240; value: backend.tempo; editable: true
-                    Layout.preferredWidth: 110
+                    Layout.preferredWidth: 112
                     onValueModified: backend.tempo = value
                     background: Rectangle {
-                        radius: 3
-                        color: "#080a0b"
-                        border.color: root.line
-                        border.width: 1
+                        radius: 2
+                        color: "#0d0f0e"
+                        border.color: root.lineDark
+                        border.width: 2
                     }
                     contentItem: TextInput {
                         text: displayText
-                        color: root.lime
+                        color: root.green
                         font.family: "monospace"
-                        font.pixelSize: 15
+                        font.pixelSize: 17
                         font.bold: true
                         horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
@@ -231,42 +274,42 @@ ApplicationWindow {
                         onEditingFinished: value = text
                     }
                 }
-                Label { text: "BPM"; color: "#6f8b4c"; font.pixelSize: 10; font.bold: true }
+                Label { text: "BPM"; color: "#8fbf72"; font.pixelSize: 10; font.bold: true }
 
-                Rectangle { width: 1; height: 34; color: root.line }
-                Label { text: qsTr("LOOP"); color: root.muted; font.pixelSize: 10; font.bold: true }
+                Rectangle { width: 1; height: 38; color: root.lineDark }
+                Label { text: "LOOP"; color: "#d2d2d2"; font.pixelSize: 10; font.bold: true }
                 SpinBox {
                     from: 1; to: 4; value: backend.loopBars
-                    Layout.preferredWidth: 70
+                    Layout.preferredWidth: 66
                     onValueModified: backend.loopBars = value
                     background: Rectangle {
-                        radius: 3
-                        color: "#080a0b"
-                        border.color: root.line
-                        border.width: 1
+                        radius: 2
+                        color: "#0d0f0e"
+                        border.color: root.lineDark
+                        border.width: 2
                     }
                     contentItem: TextInput {
                         text: displayText
-                        color: root.lime
+                        color: root.green
                         font.family: "monospace"
-                        font.pixelSize: 15
+                        font.pixelSize: 17
                         font.bold: true
                         horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
                         readOnly: true
                     }
                 }
-                Label { text: qsTr("BARS"); color: "#6f8b4c"; font.pixelSize: 10; font.bold: true }
+                Label { text: "BARS"; color: "#8fbf72"; font.pixelSize: 10; font.bold: true }
 
                 Rectangle {
                     width: 34; height: 34; radius: 17
-                    color: backend.playing ? root.lime : "#20242a"
-                    border.color: backend.playing ? "#e8ffc4" : root.line
+                    color: backend.playing ? root.green : "#1b1c1d"
+                    border.color: root.lineDark
                     border.width: 2
                     Label {
                         anchors.centerIn: parent
                         text: backend.playing ? String(backend.playhead + 1) : "·"
-                        color: backend.playing ? root.ink : root.muted
+                        color: backend.playing ? root.ink : "#7d7d7d"
                         font.family: "monospace"
                         font.pixelSize: 14
                         font.bold: true
@@ -275,47 +318,60 @@ ApplicationWindow {
 
                 Item { Layout.fillWidth: true }
                 RackButton {
-                    label: qsTr("UNDO")
+                    label: "UNDO"
+                    implicitWidth: 66
                     onClicked: backend.undo()
-                    opacity: backend.canUndo ? 1 : 0.45
+                    opacity: backend.canUndo ? 1 : 0.5
                 }
                 RackButton {
-                    label: qsTr("REDO")
+                    label: "REDO"
+                    implicitWidth: 66
                     onClicked: backend.redo()
-                    opacity: backend.canRedo ? 1 : 0.45
+                    opacity: backend.canRedo ? 1 : 0.5
                 }
                 RackButton {
-                    label: qsTr("AUTOSAVE")
+                    label: "AUTOSAVE"
+                    tone: "yellow"
+                    implicitWidth: 94
                     onClicked: backend.autosaveNow()
                 }
             }
         }
 
-        // File / export strip.
+        // File strip, styled like a compact toolbar.
         Rectangle {
             Layout.fillWidth: true
-            height: 48
-            radius: 5
-            color: root.panelDark
-            border.color: root.line
+            height: 46
+            radius: 3
             border.width: 1
+            border.color: root.lineDark
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#424242" }
+                GradientStop { position: 1; color: "#292929" }
+            }
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
-                RackButton { label: qsTr("OPEN"); onClicked: openDialog.open() }
-                RackButton { label: qsTr("SAVE"); onClicked: backend.saveCurrent() }
-                RackButton { label: qsTr("SAVE AS"); onClicked: saveDialog.open() }
-                RackButton { label: qsTr("EXPORT WAV"); active: true; onClicked: exportDialog.open() }
-                Label { text: qsTr("BARS"); color: root.muted; font.pixelSize: 10; font.bold: true; Layout.leftMargin: 8 }
+                anchors.margins: 7
+                spacing: 5
+                RackButton { label: "OPEN"; implicitWidth: 66; onClicked: openDialog.open() }
+                RackButton { label: "SAVE"; implicitWidth: 66; onClicked: backend.saveCurrent() }
+                RackButton { label: "SAVE AS"; implicitWidth: 82; onClicked: saveDialog.open() }
+                RackButton {
+                    label: "EXPORT WAV"
+                    tone: "yellow"
+                    active: true
+                    implicitWidth: 112
+                    onClicked: exportDialog.open()
+                }
+                Label { text: "BARS"; color: "#bdbdbd"; font.pixelSize: 10; font.bold: true; Layout.leftMargin: 8 }
                 SpinBox {
                     from: 1; to: 16; value: root.exportBars
-                    Layout.preferredWidth: 70
+                    Layout.preferredWidth: 64
                     onValueModified: root.exportBars = value
-                    background: Rectangle { radius: 3; color: "#080a0b"; border.color: root.line; border.width: 1 }
+                    background: Rectangle { radius: 2; color: "#0d0f0e"; border.color: root.lineDark; border.width: 2 }
                     contentItem: TextInput {
                         text: displayText
-                        color: root.lime
+                        color: root.green
                         font.family: "monospace"
                         font.pixelSize: 14
                         font.bold: true
@@ -326,8 +382,8 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Label {
-                    text: qsTr("CLICK step  •  RIGHT-CLICK / WHEEL velocity")
-                    color: root.muted
+                    text: "CLICK step  •  RIGHT-CLICK / WHEEL velocity"
+                    color: "#b5b5b5"
                     font.pixelSize: 11
                 }
             }
@@ -336,36 +392,38 @@ ApplicationWindow {
         // Recovery / status strip.
         Rectangle {
             Layout.fillWidth: true
-            height: backend.hasRecovery || backend.status.length > 0 ? 38 : 0
+            height: backend.hasRecovery || backend.status.length > 0 ? 36 : 0
             visible: height > 0
-            radius: 4
-            color: backend.hasRecovery ? "#4d3527" : root.panelDark
-            border.color: backend.hasRecovery ? "#a86a24" : root.line
+            radius: 3
             border.width: 1
+            border.color: backend.hasRecovery ? "#a06a22" : root.lineDark
+            gradient: Gradient {
+                GradientStop { position: 0; color: backend.hasRecovery ? "#5a4327" : "#3a3a3a" }
+                GradientStop { position: 1; color: backend.hasRecovery ? "#3d2e1c" : "#262626" }
+            }
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 6
                 spacing: 8
-                Rectangle {
-                    width: 8; height: 8; radius: 4
-                    color: backend.hasRecovery ? root.amber : root.lime
-                }
+                Rectangle { width: 8; height: 8; radius: 4; color: backend.hasRecovery ? root.yellow : root.green }
                 Label {
                     text: backend.status
-                    color: "#e4e9ee"
+                    color: "#efefef"
                     font.pixelSize: 11
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
                 RackButton {
                     visible: backend.hasRecovery
-                    label: qsTr("RESTORE")
-                    warm: true
+                    label: "RESTORE"
+                    tone: "yellow"
+                    implicitWidth: 82
                     onClicked: backend.restoreRecovery()
                 }
                 RackButton {
                     visible: backend.hasRecovery
-                    label: qsTr("DISCARD")
+                    label: "DISCARD"
+                    implicitWidth: 82
                     onClicked: backend.dismissRecovery()
                 }
             }
@@ -375,50 +433,53 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: 5
-            color: root.panel
-            border.color: root.line
+            radius: 3
             border.width: 1
+            border.color: root.lineDark
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#4a4a4a" }
+                GradientStop { position: 1; color: "#2a2a2a" }
+            }
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
+                anchors.margins: 11
+                spacing: 7
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
-                    Rectangle { width: 6; height: 20; radius: 3; color: root.amber }
+                    spacing: 7
+                    Rectangle { width: 6; height: 20; color: root.yellow }
                     Label {
-                        text: qsTr("CHANNEL RACK")
-                        font.pixelSize: 14
+                        text: "CHANNEL RACK"
+                        font.pixelSize: 13
                         font.bold: true
-                        font.letterSpacing: 1.5
-                        color: "#e7ecf1"
+                        font.letterSpacing: 1.2
+                        color: "#f0f0f0"
                     }
                     Rectangle {
-                        width: 70; height: 20; radius: 3
-                        color: "#121417"; border.color: root.line; border.width: 1
+                        width: 74; height: 20; radius: 2
+                        color: "#171819"; border.color: root.lineLight; border.width: 1
                         Label {
                             anchors.centerIn: parent
                             text: "PAT 01"
                             font.family: "monospace"
                             font.pixelSize: 10
-                            color: root.lime
+                            color: root.green
                         }
                     }
                     Item { Layout.fillWidth: true }
                     Label {
                         text: qsTr("Pattern steps 1–16 · loop %1 bar(s)").arg(backend.loopBars)
-                        color: root.muted
+                        color: "#c0c0c0"
                         font.pixelSize: 11
                     }
                 }
 
-                // 16-step ruler.
+                // Step ruler, aligned with the channel controls.
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    Item { Layout.preferredWidth: 308 }
+                    Item { Layout.preferredWidth: 242 }
                     Repeater {
                         model: stepsPerBar
                         delegate: Item {
@@ -430,7 +491,7 @@ ApplicationWindow {
                                 text: String(index + 1)
                                 font.family: "monospace"
                                 font.pixelSize: 10
-                                color: index % 4 === 0 ? root.amber : root.muted
+                                color: index % 4 === 0 ? root.yellow : "#b0b0b0"
                             }
                         }
                     }
@@ -444,28 +505,31 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 6
 
-                        // Channel button.
+                        // Channel name button with a colored strip.
                         Rectangle {
-                            Layout.preferredWidth: 118
+                            Layout.preferredWidth: 112
                             Layout.preferredHeight: 42
-                            radius: 4
-                            color: "#171a1f"
-                            border.color: "#4a515c"
+                            radius: 3
                             border.width: 1
+                            border.color: root.lineDark
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: "#6a6a6a" }
+                                GradientStop { position: 1; color: "#353535" }
+                            }
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 6
+                                anchors.margins: 5
                                 spacing: 6
                                 Rectangle {
-                                    width: 5; height: 26; radius: 2
-                                    color: channel === 0 ? root.lime
-                                         : channel === 1 ? "#ff8a65"
-                                         : channel === 2 ? "#64b5f6"
-                                         : "#ba9cff"
+                                    width: 5; height: 28; radius: 2
+                                    color: channel === 0 ? root.yellow
+                                         : channel === 1 ? "#e07a52"
+                                         : channel === 2 ? "#6fb7dd"
+                                         : "#b79be8"
                                 }
                                 Label {
                                     text: backend.channelName(channel)
-                                    color: "#e9eef3"
+                                    color: "#f2f2f2"
                                     font.pixelSize: 11
                                     font.bold: true
                                     elide: Text.ElideRight
@@ -476,41 +540,21 @@ ApplicationWindow {
 
                         RackButton {
                             label: "M"
+                            tone: "red"
                             active: backend.channelMute(channel)
-                            warm: true
-                            implicitWidth: 36
+                            implicitWidth: 34
                             onClicked: backend.toggleMute(channel)
                         }
                         RackButton {
                             label: "S"
+                            tone: "yellow"
                             active: backend.channelSolo(channel)
-                            implicitWidth: 36
+                            implicitWidth: 34
                             onClicked: backend.toggleSolo(channel)
                         }
-
-                        Slider {
-                            from: 0; to: 1
+                        GainKnob {
                             value: backend.channelGain(channel)
-                            Layout.preferredWidth: 100
-                            Layout.preferredHeight: 28
-                            background: Rectangle {
-                                anchors.centerIn: parent
-                                width: parent.width - 10
-                                height: 6
-                                radius: 3
-                                color: "#0a0c0e"
-                                border.color: root.line
-                                border.width: 1
-                            }
-                            handle: Rectangle {
-                                x: parent.leftPadding + value * (parent.availableWidth - width)
-                                y: parent.topPadding + availableHeight / 2 - height / 2
-                                width: 13; height: 22; radius: 3
-                                color: "#cdd4dc"
-                                border.color: "#6a737f"
-                                border.width: 1
-                            }
-                            onValueChanged: backend.setChannelGain(channel, value)
+                            onChanged: function(newValue) { backend.setChannelGain(channel, newValue) }
                         }
 
                         Row {
@@ -528,32 +572,35 @@ ApplicationWindow {
 
                                     Rectangle {
                                         x: index % 4 === 0 ? 8 : 0
-                                        width: 42; height: 38; radius: 3
+                                        width: 42; height: 38; radius: 2
                                         border.width: current ? 2 : 1
-                                        border.color: current ? "#ffffff"
-                                                             : (active ? "#ffdd7a" : "#454c56")
+                                        border.color: current ? root.green
+                                                             : (active ? "#ffe08a" : root.lineDark)
                                         gradient: Gradient {
                                             GradientStop {
                                                 position: 0
-                                                color: active ? "#ffe073" : "#2b3037"
+                                                color: active ? "#ffe184" : "#454545"
                                             }
                                             GradientStop {
                                                 position: 1
-                                                color: active ? "#d99a1f" : "#1a1d22"
+                                                color: active ? "#c78a17" : "#212121"
                                             }
                                         }
                                         Rectangle {
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
+                                            anchors.leftMargin: 1
+                                            anchors.rightMargin: 1
+                                            anchors.topMargin: 1
                                             height: 1
-                                            color: active ? "#fff3c4" : "#515965"
-                                            opacity: 0.75
+                                            color: "#ffffff"
+                                            opacity: active ? 0.55 : 0.18
                                         }
                                         Label {
                                             anchors.centerIn: parent
                                             text: active ? String(level) : "·"
-                                            color: active ? root.ink : "#6f7782"
+                                            color: active ? root.ink : "#8d8d8d"
                                             font.family: "monospace"
                                             font.pixelSize: 11
                                             font.bold: active
@@ -584,8 +631,8 @@ ApplicationWindow {
 
                 Item { Layout.fillHeight: true }
                 Label {
-                    text: qsTr("Space play/stop · Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save · Ctrl+Shift+S save as · Ctrl+O open · Ctrl+E export")
-                    color: "#737b86"
+                    text: "Space play/stop · Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save · Ctrl+Shift+S save as · Ctrl+O open · Ctrl+E export"
+                    color: "#a6a6a6"
                     font.pixelSize: 10
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
